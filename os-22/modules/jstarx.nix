@@ -64,7 +64,14 @@ in
     # show the boot screen on the display even though serial consoles are listed above
     "plymouth.ignore-serial-consoles"
   ];
-  hardware.firmware = [ J.jstarx-firmware ];
+  # The Wi-Fi chip on this board is a Realtek RTL8822CE (driver rtw88); it needs its firmware file.
+  hardware.firmware = [
+    J.jstarx-firmware
+    (pkgs.runCommand "jstarx-wifi-firmware" { } ''
+      mkdir -p $out/lib/firmware/rtw88
+      cp ${pkgs.linux-firmware}/lib/firmware/rtw88/rtw8822c_fw.bin $out/lib/firmware/rtw88/
+    '')
+  ];
   hardware.enableRedistributableFirmware = lib.mkForce false;   # we ship only what the Jetson needs
   hardware.opengl.enable = true;
   hardware.bluetooth.enable = true;
