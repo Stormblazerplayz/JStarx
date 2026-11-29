@@ -35,5 +35,8 @@ in
   postPatch = (old.postPatch or "") + ''
     sed -i '/drivers\/net\/ethernet\/nvidia\/eqos\/Kconfig/d' drivers/net/ethernet/nvidia/Kconfig
     sed -i '/drivers\/firmware\/tegra\/Kconfig/d' arch/arm64/Kconfig
+    # This defconfig builds no device trees, so the copy step has nothing to copy. The Jetson already
+    # has its own device tree on the eMMC, so the image does not need one.
+    sed -i 's|^[[:space:]]*cp -u \$(DTB_OBJS) \$(DTBO_OBJS) arch/arm64/boot/dts/.*|\ttrue|' arch/arm64/boot/dts/Makefile
   '';
 })
