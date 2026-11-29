@@ -19,8 +19,11 @@ linuxManualConfig {
   modDirVersion = "4.9.337-tegra";
   inherit src kernelPatches;
   # NVIDIA's default config plus the options NixOS needs (see jetson-4.9.fragment)
+  # (options the fragment sets are first removed from NVIDIA's file, so no option is defined twice)
   configfile = runCommand "jstarx-jetson-4.9-config" { } ''
-    cat ${src}/arch/arm64/configs/tegra_defconfig ${./jetson-4.9.fragment} > $out
+    names=$(sed -E 's/^(CONFIG_[A-Z0-9_]+)=.*/\1/' ${./jetson-4.9.fragment} | paste -sd'|' -)
+    grep -v -E "^(# )?($names)[= ]" ${src}/arch/arm64/configs/tegra_defconfig > $out
+    cat ${./jetson-4.9.fragment} >> $out
   '';
   extraMeta = {
     description = "NVIDIA L4T kernel 4.9.337-tegra for the Jetson Nano (JStarx)";
