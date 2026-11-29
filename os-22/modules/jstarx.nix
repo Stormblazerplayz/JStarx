@@ -53,7 +53,8 @@ in
   system.nixos.label = "jstarx-${version}";
 
   # ------------------------------------------------------------------ StarX Kernel + hardware
-  boot.kernelPackages = pkgs.linuxPackages_5_10;   # the board runs its own NVIDIA 4.9 kernel; this one is for the QEMU check
+  # The Jetson starts its own NVIDIA 4.9.337-tegra kernel from eMMC, so the image's modules must be for that kernel.
+  boot.kernelPackages = pkgs.linuxPackagesFor starxKernel;
   boot.initrd.includeDefaultModules = false;
   boot.initrd.availableKernelModules = [ ];   # everything needed to start is built into the kernel
   # if anything freezes while starting, the watchdog restarts the Jetson (and auto-repair counts it)
@@ -70,6 +71,11 @@ in
     (pkgs.runCommand "jstarx-wifi-firmware" { } ''
       mkdir -p $out/lib/firmware/rtw88
       cp ${pkgs.linux-firmware}/lib/firmware/rtw88/rtw8822c_fw.bin $out/lib/firmware/rtw88/
+    '')
+    # USB Wi-Fi adapters with the Atheros AR9271 chip (for example TP-Link TL-WN722N v1) need this firmware.
+    (pkgs.runCommand "jstarx-usb-wifi-firmware" { } ''
+      mkdir -p $out/lib/firmware
+      cp -r ${pkgs.linux-firmware}/lib/firmware/ath9k_htc $out/lib/firmware/
     '')
   ];
   hardware.enableRedistributableFirmware = lib.mkForce false;   # we ship only what the Jetson needs

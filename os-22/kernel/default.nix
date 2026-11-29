@@ -1,33 +1,23 @@
-# StarX Kernel: Linux 6.12 LTS with the JStarx configuration and boot logo.
-# Built with a cross compiler (x86_64 -> aarch64) so it compiles fast on a PC.
-# NixOS calls kernel.override { features, randstructSeed, kernelPatches }, so those are passed on.
-{ lib, linuxManualConfig, linux_6_12, features ? { }, randstructSeed ? "", kernelPatches ? [ ] }:
+# The Jetson's own kernel: NVIDIA L4T Linux 4.9.337-tegra (the kernel the Jetson Nano starts from
+# its eMMC, see `uname -a` on the board). The JStarx image's kernel modules must match this kernel,
+# so the image is built from the same source (OE4T mirror of NVIDIA's L4T 32.7.4 kernel) and the
+# same default config (tegra_defconfig), which gives the same version string 4.9.337-tegra.
+{ lib, linuxManualConfig, fetchgit, kernelPatches ? [ ] }:
 
 let
-  base = linux_6_12;
-  kernel = linuxManualConfig {
-    inherit (base) src version;
-    inherit features randstructSeed kernelPatches;
-    modDirVersion = "${base.version}-starx";
-    configfile = ./starx.config;
-    extraMeta = {
-      description = "StarX Kernel for JStarx OS (Linux ${base.version} LTS)";
-      platforms = [ "aarch64-linux" ];
-    };
+  src = fetchgit {
+    url = "https://github.com/OE4T/linux-tegra-4.9";
+    rev = "78abfa9d9f4c9bc47c91b64a4f1a02952b67db0e";   # branch l4t/l4t-r32.7.4-4.9 (SUBLEVEL 337)
+    sha256 = "19vf13bdilkniqk1x9cpx9k3glhfn141mdhjd9j6rh315yr0c1zc";
   };
 in
-kernel.overrideAttrs (old: {
-  pname = "starx-kernel";
-  # The JStarx logo replaces the penguin that Linux shows while booting.
-  postPatch = (old.postPatch or "") + ''
-    cp ${./logo_starx_clut224.ppm} drivers/video/logo/logo_linux_clut224.ppm
-  '';
-  buildFlags = map (f: if lib.hasPrefix "KBUILD_BUILD_VERSION=" f then "KBUILD_BUILD_VERSION=1-StarX" else f) old.buildFlags;
-  # U-Boot on the Jetson Nano looks for the device tree at the top of FDTDIR,
-  # while Linux installs it under nvidia/. Keep a copy in both places.
-  postInstall = (old.postInstall or "") + ''
-    if [ -d "$out/dtbs/nvidia" ]; then
-      cp "$out/dtbs/nvidia/tegra210-p3450-0000.dtb" "$out/dtbs/" || true
-    fi
-  '';
-})
+linuxManualConfig {
+  version = "4.9.337";
+  modDirVersion = "4.9.337-tegra";
+  inherit src kernelPatches;
+  configfile = "${src}/arch/arm64/configs/tegra_defconfig";
+  extraMeta = {
+    description = "NVIDIA L4T kernel 4.9.337-tegra for the Jetson Nano (JStarx)";
+    platforms = [ "aarch64-linux" ];
+  };
+}
