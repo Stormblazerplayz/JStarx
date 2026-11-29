@@ -1,4 +1,6 @@
 # Options NixOS needs (its start-up checks fail without them). Appended to NVIDIA's tegra_defconfig.
+# The board's kernel reports 4.9.337-tegra (uname -r), so the release suffix must match.
+CONFIG_LOCALVERSION="-tegra"
 CONFIG_DEVTMPFS=y
 CONFIG_DEVTMPFS_MOUNT=y
 CONFIG_CGROUPS=y
