@@ -11,7 +11,7 @@ let
     sha256 = "19vf13bdilkniqk1x9cpx9k3glhfn141mdhjd9j6rh315yr0c1zc";
   };
 in
-linuxManualConfig {
+(linuxManualConfig {
   inherit lib stdenv;
   # NixOS checks the kernel options by reading the config file; without this it sees an empty config.
   allowImportFromDerivation = true;
@@ -29,4 +29,11 @@ linuxManualConfig {
     description = "NVIDIA L4T kernel 4.9.337-tegra for the Jetson Nano (JStarx)";
     platforms = [ "aarch64-linux" ];
   };
-}
+}).overrideAttrs (old: {
+  # NVIDIA's Xavier Ethernet driver and Tegra firmware driver live in NVIDIA's separate overlay repos,
+  # which are not in this source. The Nano does not use them, so their menu entries are removed.
+  postPatch = (old.postPatch or "") + ''
+    sed -i '/drivers\/net\/ethernet\/nvidia\/eqos\/Kconfig/d' drivers/net/ethernet/nvidia/Kconfig
+    sed -i '/drivers\/firmware\/tegra\/Kconfig/d' arch/arm64/Kconfig
+  '';
+})
