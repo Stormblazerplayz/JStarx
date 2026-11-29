@@ -13,6 +13,8 @@ let
 in
 linuxManualConfig {
   inherit lib stdenv;
+  # NixOS checks the kernel options by reading the config file; without this it sees an empty config.
+  allowImportFromDerivation = true;
   version = "4.9.337";
   modDirVersion = "4.9.337-tegra";
   inherit src kernelPatches;
