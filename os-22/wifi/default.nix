@@ -25,6 +25,9 @@ stdenv.mkDerivation {
   nativeBuildInputs = [ bc bison flex perl ];
   configurePhase = ''
     runHook preConfigure
+    # The same source fixes as the kernel: NVIDIA's overlay menus that are missing from this source
+    sed -i '/drivers\/net\/ethernet\/nvidia\/eqos\/Kconfig/d' drivers/net/ethernet/nvidia/Kconfig
+    sed -i '/drivers\/firmware\/tegra\/Kconfig/d' arch/arm64/Kconfig
     cp ${config} .config
     ${mk} olddefconfig
     runHook postConfigure
