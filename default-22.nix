@@ -18,9 +18,14 @@ let
     then pkgsBuild.callPackage ./os-22/kernel { kernelPatches = [ ]; }
     else pkgsBuild.pkgsCross.aarch64-multiplatform.callPackage ./os-22/kernel { kernelPatches = [ ]; };
 
+  wifiModules =
+    if buildSystem == "aarch64-linux"
+    then pkgsBuild.callPackage ./os-22/wifi { }
+    else pkgsBuild.pkgsCross.aarch64-multiplatform.callPackage ./os-22/wifi { };
+
   mkSystem = extraModules: import "${nixpkgs}/nixos/lib/eval-config.nix" {
     system = "aarch64-linux";
-    specialArgs = { inherit starxKernel; nixpkgsSrc = nixpkgs; };
+    specialArgs = { inherit starxKernel wifiModules; nixpkgsSrc = nixpkgs; };
     modules = [ ./os-22/modules/jstarx.nix ./os-22/modules/image.nix ] ++ extraModules;
   };
 

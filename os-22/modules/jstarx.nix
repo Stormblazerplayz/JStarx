@@ -1,5 +1,5 @@
 # JStarx OS: the whole system, stacked on the StarX Kernel.
-{ config, lib, pkgs, starxKernel, nixpkgsSrc ? null, ... }:
+{ config, lib, pkgs, starxKernel, wifiModules, nixpkgsSrc ? null, ... }:
 
 let
   J = pkgs;
@@ -53,8 +53,25 @@ in
   system.nixos.label = "jstarx-${version}";
 
   # ------------------------------------------------------------------ StarX Kernel + hardware
-  # The Jetson starts its own NVIDIA 4.9.337-tegra kernel from eMMC, so the image's modules must be for that kernel.
-  boot.kernelPackages = pkgs.linuxPackagesFor starxKernel;
+  # The image's own kernel (only used by the QEMU check). The board runs NVIDIA's 4.9.337-tegra kernel from
+  # eMMC; its Wi-Fi drivers are added below (see os-22/wifi).
+  boot.kernelPackages = pkgs.linuxPackages_5_10;
+
+  # Installs the Wi-Fi drivers for the board's 4.9.337-tegra kernel and loads them at boot.
+  systemd.services.jstarx-wifi = {
+    description = "Load the Wi-Fi drivers for the Jetson's 4.9 kernel";
+    wantedBy = [ "multi-user.target" ];
+    before = [ "NetworkManager.service" ];
+    path = [ pkgs.kmod pkgs.coreutils ];
+    serviceConfig = { Type = "oneshot"; RemainAfterExit = true; };
+    script = ''
+      dir=/lib/modules/4.9.337-tegra/extra
+      mkdir -p "$dir"
+      cp -f ${wifiModules}/lib/modules/4.9.337-tegra/extra/*.ko "$dir"/
+      depmod -a 4.9.337-tegra || true
+      modprobe ath9k_htc || echo "ath9k_htc did not load (is the USB Wi-Fi adapter plugged in?)"
+    '';
+  };
   boot.initrd.includeDefaultModules = false;
   boot.initrd.availableKernelModules = [ ];   # everything needed to start is built into the kernel
   # if anything freezes while starting, the watchdog restarts the Jetson (and auto-repair counts it)
