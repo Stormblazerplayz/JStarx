@@ -35,6 +35,24 @@ in
   postPatch = (old.postPatch or "") + ''
     sed -i '/drivers\/net\/ethernet\/nvidia\/eqos\/Kconfig/d' drivers/net/ethernet/nvidia/Kconfig
     sed -i '/drivers\/firmware\/tegra\/Kconfig/d' arch/arm64/Kconfig
+    # Several kernel files include NVIDIA's profiler header, which lives in the overlay repo that is not
+    # part of this build. Provide a stub with no-op hooks, so the kernel compiles.
+    mkdir -p include/linux
+    cat > include/linux/tegra_profiler.h <<'EOF'
+    #ifndef _LINUX_TEGRA_PROFILER_H
+    #define _LINUX_TEGRA_PROFILER_H
+    /* Stub: NVIDIA's profiler is not part of this build. The hooks do nothing. */
+    #include <linux/types.h>
+    struct task_struct;
+    struct vm_area_struct;
+    static inline void quadd_event_mmap(struct vm_area_struct *vma) { (void)vma; }
+    static inline void quadd_event_exit(struct task_struct *p) { (void)p; }
+    static inline void quadd_event_fork(struct task_struct *p) { (void)p; }
+    static inline void quadd_event_comm(struct task_struct *p, bool exec) { (void)p; (void)exec; }
+    static inline void quadd_task_sched_in(struct task_struct *prev, struct task_struct *next) { (void)prev; (void)next; }
+    static inline void quadd_task_sched_out(struct task_struct *prev, struct task_struct *next) { (void)prev; (void)next; }
+    #endif
+    EOF
     # This defconfig builds no device trees, so the copy step has nothing to copy. The Jetson already
     # has its own device tree on the eMMC, so the image does not need one.
     sed -i 's|^[[:space:]]*cp -u \$(DTB_OBJS) \$(DTBO_OBJS) arch/arm64/boot/dts/.*|\ttrue|' arch/arm64/boot/dts/Makefile
