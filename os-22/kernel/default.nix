@@ -2,7 +2,7 @@
 # its eMMC, see `uname -a` on the board). The JStarx image's kernel modules must match this kernel,
 # so the image is built from the same source (OE4T mirror of NVIDIA's L4T 32.7.4 kernel) and the
 # same default config (tegra_defconfig), which gives the same version string 4.9.337-tegra.
-{ lib, stdenv, linuxManualConfig, fetchgit, kernelPatches ? [ ] }:
+{ lib, stdenv, linuxManualConfig, fetchgit, kernelPatches ? [ ], features ? { }, randstructSeed ? "" }:
 
 let
   src = fetchgit {
