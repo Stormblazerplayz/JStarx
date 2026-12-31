@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [claude/keen-edison-q2yclm]
-    paths: ["default-22.nix", "os-22/**", ".github/workflows/build-image-2205.yml"]
+    paths: ["default-22.nix", "os-22/**", "layer/**", ".github/workflows/build-image-2205.yml"]
 
 permissions:
   contents: read
