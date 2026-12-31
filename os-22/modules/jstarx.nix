@@ -1,5 +1,5 @@
 # JStarx OS: the whole system, stacked on the StarX Kernel.
-{ config, lib, pkgs, starxKernel, wifiModules, nixpkgsSrc ? null, ... }:
+{ config, lib, pkgs, wifiModules, nixpkgsSrc ? null, ... }:
 
 let
   J = pkgs;
@@ -67,9 +67,43 @@ in
     script = ''
       dir=/lib/modules/4.9.337-tegra/extra
       mkdir -p "$dir"
+      rm -f "$dir"/*.ko
       cp -f ${wifiModules}/lib/modules/4.9.337-tegra/extra/*.ko "$dir"/
       depmod -a 4.9.337-tegra || true
-      modprobe ath9k_htc || echo "ath9k_htc did not load (is the USB Wi-Fi adapter plugged in?)"
+      modprobe rtl8822ce || echo "rtl8822ce (the built-in Wi-Fi card) did not load"
+      modprobe ath9k_htc || echo "ath9k_htc (USB Wi-Fi adapters) did not load"
+    '';
+  };
+
+  # The first start registers the files on the card with Nix. Without this, Nix thinks every file is
+  # leftover junk: updates would download everything again and the weekly cleanup could delete the system.
+  boot.postBootCommands = ''
+    if [ -f /nix-path-registration ]; then
+      if ${config.nix.package.out}/bin/nix-store --load-db < /nix-path-registration; then
+        touch /etc/NIXOS
+        ${config.nix.package.out}/bin/nix-env -p /nix/var/nix/profiles/system --set /run/current-system
+        rm -f /nix-path-registration
+      fi
+    fi
+  '';
+
+  # Once the desktop is up, the running version becomes the "good" one that start-up falls back to.
+  systemd.services.jstarx-board-ok = {
+    description = "Keep this system version (it reached the desktop)";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "display-manager.service" ];
+    path = [ pkgs.coreutils pkgs.systemd ];
+    script = ''
+      sleep 90
+      systemctl is-active --quiet display-manager.service || exit 0
+      S=/boot/jstarx-board
+      current=$(readlink -f /run/booted-system)
+      [ "$current" = "$(cat $S/next 2>/dev/null)" ] || exit 0
+      echo "$current" > $S/good
+      echo 0 > $S/tries
+      mkdir -p /nix/var/nix/gcroots/jstarx
+      ln -sfn "$current" /nix/var/nix/gcroots/jstarx/good
+      sync
     '';
   };
   boot.initrd.includeDefaultModules = false;
@@ -82,13 +116,9 @@ in
     # show the boot screen on the display even though serial consoles are listed above
     "plymouth.ignore-serial-consoles"
   ];
-  # The Wi-Fi chip on this board is a Realtek RTL8822CE (driver rtw88); it needs its firmware file.
+  # The built-in Wi-Fi card's driver (rtl8822ce) carries its firmware inside it.
   hardware.firmware = [
     J.jstarx-firmware
-    (pkgs.runCommand "jstarx-wifi-firmware" { } ''
-      mkdir -p $out/lib/firmware/rtw88
-      cp ${pkgs.linux-firmware}/lib/firmware/rtw88/rtw8822c_fw.bin $out/lib/firmware/rtw88/
-    '')
     # USB Wi-Fi adapters with the Atheros AR9271 chip (for example TP-Link TL-WN722N v1) need this firmware.
     (pkgs.runCommand "jstarx-usb-wifi-firmware" { } ''
       mkdir -p $out/lib/firmware

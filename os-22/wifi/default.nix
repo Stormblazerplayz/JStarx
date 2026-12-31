@@ -1,56 +1,63 @@
-# Wi-Fi modules for the Jetson's own kernel, NVIDIA 4.9.337-tegra (see os-22/kernel/default.nix).
-# The full kernel does not build from the public source (NVIDIA's overlay repos are missing), but the
-# Wi-Fi code does not need them. So this builds only cfg80211, mac80211 and the Atheros ath9k_htc
-# driver (USB Wi-Fi adapters such as the TP-Link TL-WN722N v1) against the same source and config.
-{ lib, stdenv, buildPackages, runCommand, fetchgit, bc, bison, flex, perl }:
+# Wi-Fi drivers for the Jetson's own kernel, NVIDIA L4T 4.9.337-tegra.
+# - rtl8822ce: NVIDIA's driver for the board's built-in Realtek RTL8822CE card (the one the
+#   JetPack Ubuntu uses, it calls itself rtl88x2ce)
+# - ath9k_htc: USB adapters with the Atheros AR9271 chip, such as the TP-Link TL-WN722N v1
+# The source is the OE4T copy of NVIDIA's L4T 32.7.5 kernel with NVIDIA's add-on folders merged in,
+# and the settings are NVIDIA's own tegra_defconfig, which is how the board's kernel was built.
+{ lib, stdenv, buildPackages, fetchgit, bc, bison, flex, perl }:
 
 let
   src = fetchgit {
     url = "https://github.com/OE4T/linux-tegra-4.9";
-    rev = "78abfa9d9f4c9bc47c91b64a4f1a02952b67db0e";
-    sha256 = "19vf13bdilkniqk1x9cpx9k3glhfn141mdhjd9j6rh315yr0c1zc";
+    rev = "a8ca89dd604a88c3bbbf435666a43db34737565f";   # branch oe4t-patches-l4t-r32.7.5
+    sha256 = "1wn6zc80l4hq0h2vlgwd6q6vq31mbyvb0v5c3zv9wcp9q6kkhvwa";
   };
-  # NVIDIA's default config plus the options the fragment sets (same file the kernel uses)
-  config = runCommand "jstarx-jetson-4.9-config" { } ''
-    names=$(sed -E 's/^(CONFIG_[A-Z0-9_]+)=.*/\1/' ${../kernel/jetson-4.9.fragment} | paste -sd'|' -)
-    grep -v -E "^(# )?($names)[= ]" ${src}/arch/arm64/configs/tegra_defconfig > $out
-    cat ${../kernel/jetson-4.9.fragment} >> $out
-  '';
   mk = "make ARCH=arm64 CROSS_COMPILE=${stdenv.cc.targetPrefix} HOSTCC=${buildPackages.stdenv.cc}/bin/cc";
+  # the folders that hold the Wi-Fi code and what it needs
+  dirs = [ "crypto" "net/wireless" "net/mac80211" "drivers/net/wireless/ath" "nvidia/drivers/net/wireless/realtek/rtl8822ce" ];
 in
 stdenv.mkDerivation {
   pname = "jstarx-wifi-modules";
   version = "4.9.337-tegra";
   inherit src;
   nativeBuildInputs = [ bc bison flex perl ];
+  enableParallelBuilding = true;
+  # NVIDIA's old code, compiled with a newer compiler, warns in many places
+  NIX_CFLAGS_COMPILE = "";
   configurePhase = ''
     runHook preConfigure
-    # The same source fixes as the kernel: NVIDIA's overlay menus that are missing from this source
-    sed -i '/drivers\/net\/ethernet\/nvidia\/eqos\/Kconfig/d' drivers/net/ethernet/nvidia/Kconfig
-    sed -i '/drivers\/firmware\/tegra\/Kconfig/d' arch/arm64/Kconfig
-    cp ${config} .config
+    patchShebangs scripts
+    ${mk} tegra_defconfig
+    # the board's kernel calls itself 4.9.337-tegra
+    ./scripts/config --set-str LOCALVERSION -tegra --disable LOCALVERSION_AUTO
     ${mk} olddefconfig
     runHook postConfigure
   '';
   buildPhase = ''
     runHook preBuild
     ${mk} -j$NIX_BUILD_CORES modules_prepare
-    ${mk} -j$NIX_BUILD_CORES M=net/wireless modules
-    ${mk} -j$NIX_BUILD_CORES M=net/mac80211 modules
-    ${mk} -j$NIX_BUILD_CORES M=drivers/net/wireless/ath modules
+    for dir in ${lib.concatStringsSep " " dirs}; do
+      ${mk} -j$NIX_BUILD_CORES M=$dir modules
+    done
     runHook postBuild
   '';
   installPhase = ''
     runHook preInstall
     dest=$out/lib/modules/4.9.337-tegra/extra
     mkdir -p $dest
-    find net/wireless net/mac80211 drivers/net/wireless/ath -name '*.ko' -exec cp {} $dest/ \;
+    for dir in ${lib.concatStringsSep " " dirs}; do
+      find $dir -name '*.ko' -exec cp {} $dest/ \;
+    done
+    # stop here if a driver is missing, rather than shipping an image without Wi-Fi
+    for module in rtl8822ce cfg80211 mac80211 ath9k_htc; do
+      test -f $dest/$module.ko || { echo "missing $module.ko"; exit 1; }
+    done
     ls $dest
     runHook postInstall
   '';
   dontFixup = true;
   meta = {
-    description = "Wi-Fi drivers (cfg80211, mac80211, ath9k_htc) for the Jetson NVIDIA 4.9.337-tegra kernel";
+    description = "Wi-Fi drivers for the Jetson NVIDIA 4.9.337-tegra kernel";
     platforms = [ "aarch64-linux" ];
   };
 }

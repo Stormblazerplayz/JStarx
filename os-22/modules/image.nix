@@ -8,6 +8,9 @@
 
 let
   version = (lib.importJSON ../../layer/layer.json).version;
+  toplevel = config.system.build.toplevel;
+  # a self-contained busybox for the start-up script (see ../board-init.sh)
+  bootBusybox = pkgs.busybox.override { enableStatic = true; };
 in
 {
   imports = [ "${modulesPath}/installer/sd-card/sd-image.nix" ];
@@ -15,7 +18,9 @@ in
   # The SD image module turns on drivers for every computer. The StarX Kernel only has what the
   # Jetson Nano (and the QEMU test machine) need, so keep that off.
 
-  sdImage.expandOnBoot = false;   # jstarx-grow-root in jstarx.nix does this instead
+  # jstarx-grow-root in jstarx.nix grows the partition. This also turns off the SD module's other
+  # first-start steps, so jstarx.nix registers the Nix store itself.
+  sdImage.expandOnBoot = false;
   sdImage.imageBaseName = lib.mkDefault "jstarx-${version}-jetson-nano";
 
   sdImage = {
@@ -34,7 +39,14 @@ in
       ${config.system.build.jstarxBootBuilder} -g 0 -t 2 -c ${config.system.build.toplevel} -d ./files/boot
       # The Jetson's own start-up runs /sbin/init from this partition and needs these folders to exist
       mkdir -p ./files/sbin ./files/etc ./files/proc ./files/sys ./files/dev ./files/run
-      ln -s ${config.system.build.toplevel}/init ./files/sbin/init
+      # /sbin/init picks the system version to start, so system updates take effect (see ../board-init.sh)
+      cp ${bootBusybox}/bin/busybox ./files/sbin/busybox
+      sed 's|@factory@|${toplevel}|' ${../board-init.sh} > ./files/sbin/init
+      chmod 755 ./files/sbin/init ./files/sbin/busybox
+      mkdir -p ./files/boot/jstarx-board ./files/nix/var/nix/gcroots/jstarx
+      echo ${toplevel} > ./files/boot/jstarx-board/good
+      echo ${toplevel} > ./files/boot/jstarx-board/next
+      ln -s ${toplevel} ./files/nix/var/nix/gcroots/jstarx/good
     '';
     # The Jetson reads the system from the FIRST partition (root=/dev/mmcblk1p1). The partition table
     # lists the info partition first, so swap the two table entries (16 bytes each, at bytes 446 and 462).

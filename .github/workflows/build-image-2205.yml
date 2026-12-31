@@ -1,4 +1,5 @@
-# Builds the JStarx SD card image for the Jetson's built-in NVIDIA 4.9 kernel (NixOS 22.05, see default-22.nix).
+# Builds the JStarx SD card image for the Jetson's built-in NVIDIA 4.9 kernel (NixOS 22.05, see default-22.nix),
+# and publishes it as a release "board-<number>" that boards install as a system update (see sysupdate.py).
 # Runs on pushes to the 22.05 branch that change its files, and when started by hand.
 name: Build JStarx OS image (22.05)
 
@@ -6,10 +7,10 @@ on:
   workflow_dispatch:
   push:
     branches: [claude/keen-edison-q2yclm]
-    paths: ["default-22.nix", "os-22/**", "layer/**", ".github/workflows/build-image-2205.yml"]
+    paths: ["default-22.nix", "os-22/**", "layer/**", "tests/**", ".github/workflows/build-image-2205.yml"]
 
 permissions:
-  contents: read
+  contents: write   # to publish the board-<number> update release
 
 jobs:
   sd-image:
@@ -34,6 +35,10 @@ jobs:
           extra_nix_config: |
             extra-platforms = aarch64-linux
 
+      - name: Run the JStarx tests
+        run: |
+          nix-shell -E 'with import (import ./os/nixpkgs.nix) {}; mkShell { packages = [ busybox (python3.withPackages (ps: [ ps.pytest ps.numpy ])) ]; }' --run 'python -m pytest -q tests'
+
       - name: Build the SD card image (NixOS 22.05, NVIDIA 4.9 kernel on the board)
         run: nix-build default-22.nix -A sdImage -o result-sd
 
@@ -43,6 +48,58 @@ jobs:
           xz -T0 -6 -c result-sd/sd-image/*.img > out/jstarx-2205-jetson-nano.img.xz
           (cd out && sha256sum * > SHA256SUMS)
           ls -lh out
+
+      - name: Make the system update
+        run: |
+          sys=$(nix-build default-22.nix -A toplevel --no-out-link)
+          nix-store -qR "$sys" > closure.txt
+          : > ours.txt; : > deps.txt
+          # what cache.nixos.org already has, the board downloads from there; the rest is ours
+          while read -r p; do
+            h=$(basename "$p" | cut -c1-32)
+            if curl -sfI --retry 3 "https://cache.nixos.org/$h.narinfo" >/dev/null; then echo "$p" >> deps.txt; else echo "$p" >> ours.txt; fi
+          done < closure.txt
+          echo "$(wc -l < ours.txt) JStarx paths, $(wc -l < deps.txt) from cache.nixos.org"
+          mkdir syscache
+          # Nix writes a path into a cache only when everything it refers to is in that cache already,
+          # so copy the whole system first, then remove what cache.nixos.org has (the board gets it there)
+          nix --extra-experimental-features nix-command copy --no-check-sigs \
+            --to "file://$PWD/syscache?compression=zstd" "$sys"
+          # two paths with the same contents share one file: keep every file that one of ours uses
+          while read -r p; do
+            h=$(basename "$p" | cut -c1-32)
+            sed -n 's/^URL: //p' "syscache/$h.narinfo"
+          done < ours.txt | sort -u > keep-files.txt
+          while read -r p; do
+            h=$(basename "$p" | cut -c1-32)
+            url=$(sed -n 's/^URL: //p' "syscache/$h.narinfo" 2>/dev/null || true)
+            rm -f "syscache/$h.narinfo"
+            if [ -n "$url" ] && ! grep -qxF "$url" keep-files.txt; then rm -f "syscache/$url"; fi
+          done < deps.txt
+          # every path we keep must have its file, or the board could not install the update
+          for n in syscache/*.narinfo; do test -f "syscache/$(sed -n 's/^URL: //p' "$n")"; done
+          echo "$(ls syscache/*.narinfo | wc -l) JStarx paths in the update cache"
+          printf 'StoreDir: /nix/store\nWantMassQuery: 0\nPriority: 30\n' > syscache/nix-cache-info
+          mkdir update
+          tar -C syscache -cf - . | zstd -T0 -10 > update/system-cache.tar.zst
+          jq -n --arg system "$sys" --arg version "$(jq -r .version layer/layer.json)" --rawfile deps deps.txt \
+            '{system: $system, version: $version, deps: ($deps | split("\n") | map(select(length > 0)))}' > update/system.json
+          ls -lh update
+
+      - name: Publish the system update
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: board-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: JStarx board update ${{ github.run_number }}
+          body: |
+            System update for the Jetson board image (NVIDIA 4.9 kernel). Boards install it by themselves
+            (or from Settings), and go back to the previous version if it does not start.
+          prerelease: true
+          make_latest: false
+          files: |
+            update/system.json
+            update/system-cache.tar.zst
 
       - name: Save the image
         uses: actions/upload-artifact@v4
