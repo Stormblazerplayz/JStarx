@@ -22,6 +22,12 @@ WORK = os.path.join(STATE, "system-update")
 PROFILE = os.environ.get("JSTARX_SYSTEM_PROFILE", "/nix/var/nix/profiles/system")
 CURRENT = os.environ.get("JSTARX_CURRENT_SYSTEM", "/run/current-system")
 
+# Off in this image (NixOS 22.05 for the Jetson's own 4.9 kernel). The system-N releases are built from the
+# main branch for a newer system, and this board always starts what /sbin/init pointed to when the card was
+# flashed. Installing one would download it, fill the card, and never start it.
+ENABLED = False
+NOT_HERE = "Whole-system updates are not available on this board yet. Flash a new image to update the system."
+
 
 def _get(url, timeout=30):
     with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
@@ -71,6 +77,8 @@ def _installed_systems():
 
 
 def check():
+    if not ENABLED:
+        return _publish(state="up-to-date", message=NOT_HERE)
     try:
         rel = latest_release()
     except Exception as e:
@@ -105,6 +113,8 @@ def _run(cmd, step, timeout=6 * 3600):
 
 
 def apply():
+    if not ENABLED:
+        raise RuntimeError(NOT_HERE)
     rel = latest_release()
     if not rel:
         raise RuntimeError("no system update has been published")
