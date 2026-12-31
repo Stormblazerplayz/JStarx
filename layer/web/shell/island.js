@@ -73,9 +73,14 @@
 
   /* ---------- compact content ---------- */
   function compactWidth() {
-    const act = $('#act').textContent.trim() ? $('#act').getBoundingClientRect().width + 10 : 0;
-    const icons = $('#icons').getBoundingClientRect().width;
-    return Math.round(10 + 20 + 10 + $('#time').getBoundingClientRect().width + 14 + act + icons + 16);
+    // offsetWidth ignores transforms: the entrance animation shrinks the island while this runs
+    const act = $('#act').textContent.trim() ? $('#act').offsetWidth + 10 : 0;
+    const icons = $('#icons').offsetWidth;
+    return 10 + 20 + 10 + $('#time').offsetWidth + 14 + act + icons + 16;
+  }
+  let drawn = { icons: null, act: null };
+  function draw(id, html) {  // redraw only what changed: less work on a slow board
+    if (drawn[id] !== html) { drawn[id] = html; $('#' + id).innerHTML = html; }
   }
   function renderCompact() {
     const sec = S.settings.island && S.settings.island.seconds;
@@ -91,7 +96,7 @@
     if (wired) icons.push(S.icon('ethernet'));
     else if (net.ssid) icons.push(S.icon('wifi'));
     else icons.push(S.icon('wifiOff'));
-    $('#icons').innerHTML = icons.join('');
+    draw('icons', icons.join(''));
 
     // live activities: AI training progress, casting search
     let act = '';
@@ -110,7 +115,7 @@
     } else if (st.update && st.update.state === 'downloading') {
       act = `${S.icon('download')} Updating…`;
     }
-    $('#act').innerHTML = act;
+    draw('act', act);
     $('#logo').classList.toggle('busy', running.length > 0);
     if (mode === 'compact') { setSize(compactWidth(), 38); }
   }

@@ -57,7 +57,7 @@
   "web/apps/spark/index.html": "6231bf854f75de250b919e12dbaba21a5aef7fd970d39dcc3396324ff9e7078a",
   "web/apps/store/index.html": "2c9030ba29fd29f27789ef3cad388a53cba2d6e5fcbe9d858c950561002ee1f5",
   "web/apps/store/store.js": "2d62fb6b2c2a57e3c334d64c2bfce532a7cfb835923329f0e1255b4119bd6084",
-  "web/common/starx.js": "ffc4b89c01e3ba4ac52fcd883a68b37c8adeda1fee4840dd8a6e26019c299f99",
+  "web/common/starx.js": "1cf27ea9fad21e68df5a6bf31fef8feb21150f48852bab1615507ee16683d9a6",
   "web/common/theme.css": "1949d2cc1ebc9c5af5a8823e9d649990eff65a18e9638cbbe0e1646e2f67528c",
   "web/games/breaker/index.html": "335bb0d97cd0f2462c9ae4b3060ae80e8b83bc6ee5f60929d7bafcea0c657fdd",
   "web/games/dodge/index.html": "486b56f6328538145d70dc1295d588d884c9ef51b8f850b5d9e135de06a9baac",
@@ -93,7 +93,7 @@
   "web/shell/dock.html": "49d69419da6e18078fbd17c749619811f1ad440c43b7fa34dcd9323aa9a72c5e",
   "web/shell/dock.js": "3da40dbb6f91dfafe85252652fb568a954c09b3b2e771ebd37ea50214a1a18d5",
   "web/shell/island.html": "49cb92956743ebdd1de93261998671b1e2c46e735116fbe86787ea36b9d41420",
-  "web/shell/island.js": "4ccf7c254b46765bc75395d30f9176de2bbe276531cca7fda283d62acab67a88",
+  "web/shell/island.js": "1b69b96ba313ced8cd1c85ba8461144d05b03d48d6f0bfab53f1bdf0857994d0",
   "web/shell/overlay.html": "f010f473c3d137b732dc3000a6cb4eae95a2fba34d743e6277cef0b6b63e9882",
   "web/shell/overlay.js": "e47512eb156e353086626782d205e689361f8a91d5066feac5491d3bc86a7bfd",
   "web/shell/shell.css": "a00a7721508135172c743035a8b00893d760c081499d71ea8e3e327108398e63"

@@ -115,7 +115,12 @@
     const curve = springCurve(zeta, w0);
     const keys = curve.map(p => frame(from, to, p));
     const anim = el.animate(keys, { duration: (curve.length / 60) * 1000 * (opts.speed || 1), delay: opts.delay || 0, easing: 'linear', fill: 'both' });
-    return anim.finished.then(() => { if (opts.keep !== false) Object.assign(el.style, keys[keys.length - 1]); anim.cancel(); }).catch(() => {});
+    // Safety net: a slow or hidden surface can stall an animation on its first frame, which is often
+    // invisible (opacity 0). A timer finishes it, so nothing stays blank.
+    const total = (opts.delay || 0) + (curve.length / 60) * 1000 * (opts.speed || 1);
+    const guard = setTimeout(() => { if (anim.playState !== 'finished' && anim.playState !== 'idle') anim.finish(); }, total + 800);
+    return anim.finished.then(() => { clearTimeout(guard); if (opts.keep !== false) Object.assign(el.style, keys[keys.length - 1]); anim.cancel(); })
+      .catch(() => { clearTimeout(guard); });
   };
   /** Little "boing" used when you press something. */
   StarX.boing = function (el, amount = 0.12) {
