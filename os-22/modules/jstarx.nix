@@ -275,6 +275,9 @@ in
 
   # ------------------------------------------------------------------ network, sound, casting
   networking.networkmanager.enable = true;
+  # NVIDIA's Realtek driver is more reliable without random scan addresses and Wi-Fi power saving
+  networking.networkmanager.wifi.scanRandMacAddress = false;
+  networking.networkmanager.wifi.powersave = false;
   services.avahi = { enable = true; nssmdns = true; publish = { enable = true; addresses = true; workstation = true; }; };
   networking.firewall = {
     # off on the 4.9 board kernel: its netfilter modules do not match this firewall (see the boot log)
