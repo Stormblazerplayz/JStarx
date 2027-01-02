@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Boot the JStarx SD card image in QEMU (ARM64) and test the whole OS.
+"""Boot the JStarx SD card image for the Developer Kit in QEMU (ARM64) and test the whole OS.
 
-    python3 tools/qemu-test.py result-sd/sd-image/jstarx-1.0.0-jetson-nano.img
+    python3 tools/qemu-test.py result-sd/sd-image/jstarx-3.0.0-jetson-nano.img
 
 What it checks:
   1. it starts with the JStarx boot screen (screenshots of every second of the boot)
@@ -268,18 +268,15 @@ def boot_frames(vm, out, until_pattern, timeout):
 
 
 def pick_boot_screen(out):
-    """The boot screen frame: the most colourful (purple + orange) frame before the desktop."""
+    """The boot screen frame: the one with the most yellow tape on the green cutting mat, before the desk is there."""
     frames = sorted(os.listdir(os.path.join(out, "boot-frames")))
     best, best_score = None, -1
     for name in frames:
         im = Image.open(os.path.join(out, "boot-frames", name)).convert("RGB").resize((160, 90))
         px = list(im.get_flattened_data() if hasattr(im, "get_flattened_data") else im.getdata())
-        purple = sum(1 for r, g, b in px if b > 60 and r > 40 and g < r and b > g + 20)
-        orange = sum(1 for r, g, b in px if r > 200 and 90 < g < 200 and b < 90)
-        centre = im.crop((67, 25, 93, 50))  # where the logo lands
-        cp = list(centre.get_flattened_data() if hasattr(centre, "get_flattened_data") else centre.getdata())
-        logo = sum(1 for r, g, b in cp if r > 150 and (g > 90 or b > 150))
-        score = purple + 30 * orange + 40 * logo if purple > 1500 else purple
+        mat = sum(1 for r, g, b in px if r < 90 and 60 < g < 150 and 50 < b < 140 and g > r + 25)
+        tape = sum(1 for r, g, b in px if r > 200 and 140 < g < 225 and b < 110)
+        score = mat + 40 * tape if mat > 5000 else mat
         if score > best_score:
             best, best_score = name, score
     if best:
@@ -365,7 +362,7 @@ def run_tests(vm, rep, args):
     serial = vm.serial.text()
     rep.check("U-Boot finds the JStarx boot menu", "JStarx" in serial and "Retrieving file" in serial)
     best, score = pick_boot_screen(out)
-    rep.check("JStarx boot screen is shown", score > 2000, f"frame {best}, colour score {score}")
+    rep.check("JStarx boot screen is shown", score > 5000, f"frame {best}, colour score {score}")
 
     vm.login()
     if args.repair_only:
@@ -414,14 +411,14 @@ def run_tests(vm, rep, args):
     time.sleep(30)
     vm.monitor.screenshot(os.path.join(out, "desktop.png"))
     _, health = vm.sh(f"{CTL} health")
-    rep.check("Desktop answers (dock, island, home)", '"ok": true' in health, health[:200])
-    code, _ = vm.sh(f"{CTL} launchpad")
+    rep.check("Desktop answers (rail, island, desk)", '"ok": true' in health, health[:200])
+    vm.sh(f"{CTL} launchpad")
     time.sleep(40)
-    vm.monitor.screenshot(os.path.join(out, "launchpad.png"))
+    vm.monitor.screenshot(os.path.join(out, "every-tool.png"))
     vm.sh(f"{CTL} close")
-    code, _ = vm.sh(f"{CTL} start")
+    vm.sh(f"{CTL} start")
     time.sleep(40)
-    vm.monitor.screenshot(os.path.join(out, "start-menu.png"))
+    vm.monitor.screenshot(os.path.join(out, "start.png"))
     vm.sh(f"{CTL} close")
     time.sleep(10)
 
@@ -459,7 +456,7 @@ def memory_snapshot(vm):
 
 
 def run_memory_test(vm, rep, args):
-    """JStarx 2.0.1: only what is in use stays in RAM (swappiness 200, memory saver sweep)."""
+    """only what is in use stays in RAM (swappiness 200, memory saver sweep)."""
     mb = lambda b: f"{b / 1048576:.0f} MB"
     vm.sh("pkill -u storm -x swayidle || true")  # keep the screen on for the screenshot
     _, sw = vm.sh("cat /proc/sys/vm/swappiness")
@@ -486,9 +483,9 @@ def run_memory_test(vm, rep, args):
               f"RAM free {mb(b['free'])} -> {mb(c['free'])}, swap used {mb(b['swap'])} -> {mb(c['swap'])}; {res.strip()[-120:]}")
     _, health = vm.sh(f"{CTL} health")
     rep.check("Desktop still answers after moving memory to swap", '"ok": true' in health, health[:200])
-    code, _ = vm.sh(f"{CTL} launchpad")
+    vm.sh(f"{CTL} launchpad")
     time.sleep(40)
-    vm.monitor.screenshot(os.path.join(args.out, "launchpad-after-swap.png"))
+    vm.monitor.screenshot(os.path.join(args.out, "every-tool-after-swap.png"))
     vm.sh(f"{CTL} close")
     snapshot_resources(vm, rep, args.out)
 
@@ -498,9 +495,9 @@ def run_repair_tests(vm, rep, args):
     # ---------------------------------------------------------------- 5. auto-repair: damaged files
     code, upd = vm.sh("jstarx-update apply /etc/jstarx/factory-layer", 900)
     rep.check("Updater installs a layer into slot A", '"updated"' in upd, upd[-200:])
-    vm.sh("L=/var/lib/jstarx/layers/a; echo broken > $L/web/shell/dock.js; rm -f $L/web/shell/island.js $L/web/games/snake/index.html")
+    vm.sh("L=/var/lib/jstarx/layers/a; echo broken > $L/web/shell/rail.js; rm -f $L/web/shell/island.js $L/web/games/snake/index.html")
     code, fix = vm.sh("jstarx-repair quick", 900)
-    code2, _ = vm.sh("L=/var/lib/jstarx/layers/a; F=/etc/jstarx/factory-layer; cmp $L/web/shell/dock.js $F/web/shell/dock.js && cmp $L/web/shell/island.js $F/web/shell/island.js && cmp $L/web/games/snake/index.html $F/web/games/snake/index.html")
+    code2, _ = vm.sh("L=/var/lib/jstarx/layers/a; F=/etc/jstarx/factory-layer; cmp $L/web/shell/rail.js $F/web/shell/rail.js && cmp $L/web/shell/island.js $F/web/shell/island.js && cmp $L/web/games/snake/index.html $F/web/games/snake/index.html")
     rep.check("Auto-repair fixes damaged and missing files", code2 == 0 and "Restored" in fix, " ".join(re.findall(r"Restored [^\"]+", fix))[:200])
 
     # ---------------------------------------------------------------- 6. auto-repair: crashing desktop

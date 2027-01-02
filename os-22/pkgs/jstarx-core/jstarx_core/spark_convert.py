@@ -818,7 +818,7 @@ def convert(checkpoint, folder, out_dir=None, quantize=("Q8_0", "Q4_K_M"), log=p
     tok = load_tokenizer(folder, model.vocab)
     if tok is None:
         return {"state": "needs-tokenizer", "model": model.name,
-                "message": "Spark 1's tokenizer file is missing. Upload tokenizer.json (and tokenizer_config.json) to the Spark1 release, then press Download again."}
+                "message": "One file is missing: tokenizer.json. Add it to the Spark1 release on GitHub, next to the model. Spark looks for it every hour."}
     want = model.tokenizer_sha256()
     tok_ok = (not want) or want == tok["sha256"]
     if not tok_ok:

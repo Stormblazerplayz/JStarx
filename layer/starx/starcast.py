@@ -166,11 +166,22 @@ def headless_output():
     return None
 
 
+def desktop():
+    """The desktop this helper belongs to: the socket it was started with. A new desktop makes a new one, even with the
+    same name. After logging out nobody needs this helper any more, and the next desktop starts its own."""
+    try:
+        door = os.stat(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), os.environ["WAYLAND_DISPLAY"]))
+        return door.st_ino, door.st_mtime_ns
+    except (KeyError, OSError):
+        return None
+
+
 def run():
     settings = Settings()
     streamer, cast_dev, browser = None, None, None
     write_status(state="idle")
-    while True:
+    mine = desktop()
+    while desktop() == mine:
         cfg = settings.load().get("cast", {})
         if physical_display_connected() or not cfg.get("auto", True):
             if streamer:
@@ -218,6 +229,8 @@ def run():
             streamer.stop()
             streamer = None
             time.sleep(20)
+    if streamer:
+        streamer.stop()
 
 
 if __name__ == "__main__":

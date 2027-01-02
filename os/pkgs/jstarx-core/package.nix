@@ -5,13 +5,16 @@ let
 in
 stdenv.mkDerivation {
   pname = "jstarx-core";
-  version = "2.0.1";
+  version = "3.0.0";
   src = ./.;
+  nativeBuildInputs = [ python3 ];
   dontBuild = true;
   installPhase = ''
     site=$out/lib/jstarx
     mkdir -p $site $out/bin
     cp -r jstarx_core $site/
+    rm -rf $site/jstarx_core/__pycache__
+    python3 -m compileall -q --invalidation-mode unchecked-hash $site  # the services start quicker
     for e in jstarx-update:update jstarx-repair:repair jstarx-boot-ok:boot_ok jstarx-power:power \
              starxd:starxd starai:starai spark-serve:spark_serve; do
       name=''${e%%:*}; fn=''${e##*:}

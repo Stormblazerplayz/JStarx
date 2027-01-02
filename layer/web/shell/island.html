@@ -6,71 +6,83 @@
 <link rel="stylesheet" href="../common/theme.css">
 <link rel="stylesheet" href="shell.css">
 <style>
-  body { overflow: hidden; }
-  #island { position: absolute; top: 8px; left: 0; right: 0; margin: 0 auto; height: 38px; width: 236px;
-    border-radius: 22px; display: flex; align-items: center; gap: 10px; padding: 0 14px 0 10px; overflow: hidden;
-    transition: width .55s var(--spring), height .55s var(--spring), border-radius .5s var(--spring), transform .35s var(--spring);
-    background: linear-gradient(180deg, #170826, #07020E); box-shadow: inset 0 0 0 1px rgba(255,255,255,.09), inset 0 1px rgba(255,255,255,.12);
-    cursor: pointer; }
-  #island:hover { transform: scale(1.035); }
-  #island:active { transform: scale(.97); }
-  #island .logo { width: 20px; height: 20px; flex: none; }
-  #island .logo.busy { animation: spin 3.5s linear infinite; }
-  .time { font-weight: 750; font-size: 15px; letter-spacing: .01em; font-variant-numeric: tabular-nums; }
-  .icons { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--text-2); }
-  .icons .ico { width: 17px; height: 17px; }
-  .act { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 700; color: var(--o-200); white-space: nowrap; }
-  .act svg.prog { width: 18px; height: 18px; transform: rotate(-90deg); }
-  .mode { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 14px 0 10px; gap: 10px;
-    opacity: 0; transform: scale(.92); transition: opacity .25s, transform .45s var(--spring); pointer-events: none; }
-  .mode.on { opacity: 1; transform: none; pointer-events: auto; }
-  #compact { position: static; opacity: 1; transform: none; padding: 0; width: 100%; }
-  #compact.off { opacity: 0; transform: scale(.9); position: absolute; }
-  /* notification card */
-  #note { padding: 14px 16px; align-items: flex-start; gap: 14px; }
-  /* hover: the island opens with today's details */
-  #peek { padding: 10px 16px 12px; flex-direction: column; align-items: stretch; gap: 6px; }
-  #peek .ptabs { display: flex; gap: 4px; align-self: flex-end; margin-bottom: -2px; }
-  #peek .ptabs button { all: unset; cursor: pointer; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 99px;
-    color: var(--text-2); background: rgba(255,255,255,.06); transition: background .2s, color .2s; }
-  #peek .ptabs button.on { background: linear-gradient(90deg, #9D4EDD, #FF8A00); color: #fff; }
-  #peek .pbody { display: flex; align-items: center; gap: 16px; }
-  #peek .pmem { flex: 1; display: flex; flex-direction: column; gap: 5px; }
-  #peek .pml { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--text-2); }
-  #peek .pml span { display: flex; align-items: center; gap: 6px; }
-  #peek .pml b { color: var(--text); }
-  #peek .pml .ico { width: 15px; height: 15px; color: var(--o-200); }
-  #peek .meter { height: 6px; border-radius: 99px; background: rgba(255,255,255,.12); overflow: hidden; }
-  #peek .meter i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #9D4EDD, #FF8A00); }
-  #peek .meter.swap i { background: linear-gradient(90deg, #4FD1FF, #9D4EDD); }
-  #peek .pbig { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
-  #peek .pdate { font-size: 12.5px; color: var(--text-2); margin-top: 5px; white-space: nowrap; }
-  #peek .prow { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--text-2); margin-left: auto; }
-  #peek .prow span { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
-  #peek .prow .ico { width: 15px; height: 15px; color: var(--o-200); }
-  #note .nicon { width: 44px; height: 44px; border-radius: 12px; flex: none; display: grid; place-items: center; color: #fff;
-    background: var(--accent-grad); }
-  #note .nicon .ico { width: 24px; height: 24px; }
-  #note .napp { font-size: 12px; color: var(--text-3); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
-  #note .nsum { font-weight: 750; font-size: 15px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #note .nbody { font-size: 13.5px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  /* OSD */
-  #osd .meter { flex: 1; height: 7px; }
-  #osd .ico { width: 20px; height: 20px; }
-  #osd .pct { font-weight: 750; width: 38px; text-align: right; font-variant-numeric: tabular-nums; }
+  /* A strip of black label tape at the top of the screen. The whole page is tape; the window only has the
+     shape of the piece that is rolled out (island.js), so making it longer costs the Jetson no painting.
+     Its size is the same on every screen: window title bars leave exactly this much room. */
+  html { font-size: 16px !important; }
+  body { background: #14181a; color: #fbfbf7; cursor: pointer; }
+  #island { position: absolute; left: 50%; top: 7px; height: 38px; transform: translateX(-50%); }
+  .mode { display: none; height: 100%; align-items: center; white-space: nowrap; }
+  .mode.on { display: flex; }
+  #note, #osd, #peek { box-shadow: inset 0 0 0 2px #465155; }  /* black tape on a black window (the Terminal) needs an edge */
+
+  /* every day: the star, the time, the date, and what is going on */
+  #compact { gap: 11px; padding: 0 14px 2px 12px; font-size: 17px; font-weight: 600; }
+  #compact img { width: 21px; height: 21px; }
+  #time { font-size: 20px; font-weight: 700; }
+  #date { color: #b9c0bf; }
+  #act { display: flex; align-items: center; gap: 8px; color: #ffc52e; }
+  #act .bar { width: 52px; height: 9px; border: 2px solid #ffc52e; }
+  #act .bar i { display: block; height: 100%; background: #ffc52e; }
+  #act:empty, #tick:empty { display: none; }
+  #tick { display: flex; align-items: center; gap: 8px; padding: 1px 9px 3px 7px; margin: 2px 0 0; background: #ffc52e; color: #14181a; font-weight: 700; }
+  #tick.held { background: #465155; color: #fbfbf7; }
+  #icons { display: flex; align-items: center; gap: 9px; margin-left: auto; }
+  .ico { width: 19px; height: 19px; }
+  #compact .bars { height: 15px; }
+  .bars i { background: #465155; }
+
+  /* a message */
+  #note { gap: 14px; padding: 13px 18px 15px 14px; white-space: normal; align-items: flex-start; }
+  #note .pic { flex: none; width: 46px; height: 46px; display: grid; place-items: center; background: #ffc52e; color: #14181a; }
+  #note .pic .ico { width: 27px; height: 27px; }
+  #note .pic img { width: 38px; height: 38px; }
+  #note .who { font-size: 15px; color: #b9c0bf; line-height: 1.2; }
+  #note .sum { font-size: 19px; font-weight: 700; line-height: 1.25; }
+  #note .txt { font-size: 16px; line-height: 1.3; color: #dfe3de; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  #note .acts { display: flex; gap: 9px; margin-top: 9px; }
+  #note .acts button { padding: 3px 14px 5px; background: #fbfbf7; color: #14181a; font-weight: 600; font-size: 16px; }
+  #note .acts button:first-child { background: #ffc52e; }
+  #note .acts button:hover { background: #2f6fd6; color: #fff; }
+
+  /* volume and brightness */
+  #osd { gap: 13px; padding: 0 16px 1px 14px; }
+  #osd .bar { flex: 1; height: 12px; border: 2px solid #fbfbf7; }
+  #osd .bar i { display: block; height: 100%; background: #ffc52e; }
+  #osd .pct { width: 44px; text-align: right; font-size: 18px; font-weight: 700; }
+
+  /* hover: today, or the memory */
+  #peek { flex-direction: column; align-items: stretch; padding: 11px 18px 15px; }
+  #peek .tabs { display: flex; gap: 18px; margin-bottom: 9px; font-size: 17px; font-weight: 600; }
+  #peek .tabs button { color: #b9c0bf; padding-bottom: 2px; border-bottom: 3px solid transparent; }
+  #peek .tabs button.on { color: #fbfbf7; border-color: #ffc52e; }
+  #peek .tabs span { margin-left: auto; font-weight: 500; font-size: 15px; color: #b9c0bf; }
+  #peek .today { display: flex; align-items: center; gap: 26px; }
+  #peek .big { font-size: 50px; font-weight: 700; line-height: .95; }
+  #peek .when { font-size: 17px; margin-top: 6px; }
+  #peek .list { display: grid; gap: 6px; font-size: 16px; font-weight: 600; margin-left: auto; }
+  #peek .list span { display: flex; align-items: center; gap: 10px; }
+  #peek .list .ico { color: #ffc52e; }
+  #peek .mem { display: grid; gap: 5px; font-size: 16px; }
+  #peek .mem div { display: flex; justify-content: space-between; }
+  #peek .mem div + .bar { margin-bottom: 5px; }
+  #peek .bar { display: block; height: 13px; border: 2px solid #fbfbf7; }
+  #peek .bar i { display: block; height: 100%; background: #2f6fd6; }
 </style>
 </head>
 <body>
-<div id="island" role="button" aria-label="Dynamic island: open Control Center">
+<div id="island" role="button" aria-label="Open the controls">
   <div id="compact" class="mode on">
-    <img class="logo" id="logo" alt="">
-    <span class="time" id="time">--:--</span>
-    <span class="act" id="act"></span>
-    <span class="icons" id="icons"></span>
+    <img id="logo" alt="">
+    <span id="time" class="num">--:--</span>
+    <span id="date"></span>
+    <span id="act"></span>
+    <span id="tick" class="num"></span>
+    <span id="icons"></span>
   </div>
   <div id="note" class="mode"></div>
-  <div id="osd" class="mode"></div>
-  <div id="peek" class="mode"></div>
+  <div id="osd" class="mode num"></div>
+  <div id="peek" class="mode num"></div>
 </div>
 <script src="../common/starx.js"></script>
 <script src="common.js"></script>

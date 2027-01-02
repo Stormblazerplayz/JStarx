@@ -1,8 +1,10 @@
 """Tests for the JStarx desktop on JetPack's X11 session (openbox + StarShell).
 
-The pure parts (window list, screen modes, sound) run everywhere. The smoke test starts the real
+The pure parts (window list, screen modes, sound) run everywhere. The last test starts the real
 session on a virtual screen, and is skipped unless Xvfb, openbox, wmctrl, xcompmgr and GTK with
-WebKit2 are installed (they are on a Linux desktop; not in the CI image).
+WebKit2 are installed. With JSTARX_NEEDS_DESK=1 it fails instead: no update is made for the board
+without it. Everything it needs: nix-shell default-22.nix -A deskShell
+(tools/test-desk-x11.py goes much further, and takes some minutes.)
 
 Run: python3 -m pytest -q tests
 """
@@ -36,6 +38,7 @@ WMCTRL = """\
 0x00600003 -1 shell.py.Shell.py     vm starx-desktop
 0x00800007  0 os.jstarx.settings.JStarxApp  vm Settings
 0x00a0000c  0 Navigator.firefox  vm Mozilla Firefox
+0x00a0000e  0 Navigator.claude  vm Claude
 0x00a00010  0 xterm.XTerm  vm xterm
 0x00b00010  0 shell.py.Shell.py     vm starx-overlay
 """
@@ -49,6 +52,7 @@ def test_x11_window_list_maps_app_ids_and_hides_the_panels(monkeypatch):
     assert wm.windows() == [
         {"app_id": "os.jstarx.settings", "title": "Settings"},
         {"app_id": "firefox", "title": "Mozilla Firefox"},
+        {"app_id": "claude", "title": "Claude"},  # its own Firefox, so its own tool on the rail
         {"app_id": "xterm", "title": "xterm"},
     ]
 
@@ -176,19 +180,27 @@ needs = [shutil.which(t) for t in ("Xvfb", "openbox", "wmctrl", "xcompmgr", "xpr
 gtk = _gtk_python()
 
 
-@pytest.mark.skipif(not all(needs) or gtk is None,
-                    reason="needs Xvfb, openbox, wmctrl, xcompmgr, xprop and GTK 3 with WebKit2 in Python")
-def test_the_desktop_session_shows_its_panels_on_x11(tmp_path):
+@pytest.mark.skipif(os.environ.get("JSTARX_NEEDS_DESK") != "1", reason="looks at the board's own runtime: default-22.nix, deskShell")
+def test_the_runtime_has_ready_made_code():
+    """GTK's parts for Python come without it, and Python made it again at every start of every app."""
+    said = subprocess.run([gtk, "-c", "import os, sys, gi, cairo; gi.require_version('Gtk', '3.0'); from gi.repository import Gtk;"
+                           "print([m for m in ('gi', 'gi.overrides.Gtk', 'gi.overrides.GLib', 'cairo') if not os.path.exists(sys.modules[m].__cached__)])"],
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+    assert said.stdout.strip() == "[]", said.stderr
+
+
+def test_the_desktop_session_shows_its_panels_on_x11(tmp_path, short):
+    if not all(needs) or gtk is None:
+        how = pytest.fail if os.environ.get("JSTARX_NEEDS_DESK") == "1" else pytest.skip
+        how("needs Xvfb, openbox, wmctrl, xcompmgr, xprop and GTK 3 with WebKit2 in Python")
     display = _free_display()
     assert display, "no free display number for the virtual screen"
     home = tmp_path / "home"
     (home / ".config" / "jstarx").mkdir(parents=True)
     (home / ".config" / "jstarx" / "settings.json").write_text('{"welcome_done": true}')
-    runtime = tmp_path / "xdg"
-    runtime.mkdir(mode=0o700)
-    env = dict(os.environ, DISPLAY=display, HOME=str(home), XDG_RUNTIME_DIR=str(runtime),
+    env = dict(os.environ, DISPLAY=display, HOME=str(home), XDG_RUNTIME_DIR=short,
                JSTARX_LAYER=LAYER, OPENBOX_CONFIG=os.path.join(JETPACK, "openbox", "rc.xml"),
-               STARX_PYTHON=gtk, WEBKIT_DISABLE_COMPOSITING_MODE="1", LIBGL_ALWAYS_SOFTWARE="1",
+               STARX_PYTHON=gtk, LIBGL_ALWAYS_SOFTWARE="1",
                PATH=os.path.join(ROOT, "os", "pkgs", "jstarx-core", "bin") + os.pathsep + os.path.join(LAYER, "bin")
                + os.pathsep + os.environ.get("PATH", ""))
     procs = []
@@ -208,14 +220,14 @@ def test_the_desktop_session_shows_its_panels_on_x11(tmp_path):
         while not os.path.exists("/tmp/.X11-unix/X" + display[1:]) and time.time() < deadline:
             time.sleep(0.2)
         start(["bash", os.path.join(JETPACK, "starx-session-x11")])
-        panels = ("starx-desktop", "starx-dock", "starx-island")
+        panels = ("starx-desktop", "starx-rail", "starx-island")
         deadline = time.time() + 120
         while time.time() < deadline and not all(p in windows() for p in panels):
             time.sleep(0.5)
         listing = windows()
         assert all(p in listing for p in panels), listing
         # the panels show at once; wait until the shell has reported its pages as loaded (healthy)
-        health = os.path.join(str(runtime), "jstarx", "healthy")
+        health = os.path.join(short, "jstarx", "healthy")
 
         def healthy():
             try:
@@ -227,10 +239,11 @@ def test_the_desktop_session_shows_its_panels_on_x11(tmp_path):
         while time.time() < deadline and not healthy():
             time.sleep(0.5)
         assert healthy(), "the desktop pages did not finish loading"
-        dock = next(line.split()[0] for line in listing.splitlines() if line.endswith("starx-dock"))
-        strut = subprocess.run(["xprop", "-id", dock, "_NET_WM_STRUT_PARTIAL"], env=env, stdout=subprocess.PIPE,
+        rail = next(line.split()[0] for line in listing.splitlines() if line.endswith("starx-rail"))
+        strut = subprocess.run(["xprop", "-id", rail, "_NET_WM_STRUT_PARTIAL"], env=env, stdout=subprocess.PIPE,
                                universal_newlines=True).stdout
-        assert "_NET_WM_STRUT_PARTIAL" in strut and ", 0, 0, 0, 0," not in strut.split("=", 1)[1].split(",")[3] + ","
+        sides = [int(n) for n in strut.split("=", 1)[1].split(",")]
+        assert sides[:4] == [82, 0, 0, 0] and sides[4:6] == [0, 1079]  # windows stay clear of the rail, on the left
     finally:
         for p in reversed(procs):
             try:

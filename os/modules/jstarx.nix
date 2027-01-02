@@ -15,7 +15,7 @@ let
       echo '[terminal]'
       echo 'vt = 1'
       echo '[default_session]'
-      echo 'command = "${pkgs.tuigreet}/bin/tuigreet --time --remember --asterisks --greeting \"Welcome to JStarx\" --cmd ${core}/bin/starx-session"'
+      echo 'command = "${pkgs.tuigreet}/bin/tuigreet --time --remember --asterisks --greeting \"Welcome to JStarx\" --theme \"border=yellow;text=white;prompt=yellow;time=white;action=gray;button=yellow;container=black;input=white\" --cmd ${core}/bin/starx-session"'
       echo 'user = "greeter"'
       if [ ! -e /var/lib/jstarx/flags/no-autologin ]; then
         echo '[initial_session]'
@@ -47,6 +47,8 @@ in
   };
   networking.hostName = "jstarx";
   system.nixos.label = "jstarx-${version}";
+  services.getty.greetingLine = "JStarx ${version} (\\l)";
+  services.getty.helpLine = lib.mkForce "This is a text screen. Ctrl+Alt+F1 goes back to your desk.";
 
   # ------------------------------------------------------------------ StarX Kernel + hardware
   boot.kernelPackages = pkgs.linuxPackagesFor starxKernel;
@@ -76,7 +78,7 @@ in
     enable = true;
     theme = "jstarx";
     themePackages = [ J.jstarx-plymouth ];
-    font = "${pkgs.inter}/share/fonts/truetype/InterVariable.ttf";
+    font = "${../../layer/assets/fonts}/BarlowSemiCondensed-SemiBold.ttf";
   };
   # Plymouth only uses a graphics card that udev has finished setting up. Without this wait it
   # can look too early, miss the card and show text instead of the boot screen.
@@ -118,25 +120,10 @@ in
     "xdg/gtk-3.0/settings.ini".text = ''
       [Settings]
       gtk-theme-name=JStarx
-      gtk-application-prefer-dark-theme=true
-      gtk-font-name=Inter 11
+      gtk-font-name=Barlow Semi Condensed, 12
       gtk-cursor-theme-size=24
     '';
-    "xdg/foot/foot.ini".text = ''
-      font=JetBrains Mono:size=11
-      pad=12x10
-      [colors]
-      alpha=0.95
-      background=160433
-      foreground=f6f0ff
-      regular1=ff6b81
-      regular2=5dffb0
-      regular3=ffd166
-      regular4=9d4edd
-      regular5=ff7ac6
-      regular6=4fd1ff
-      bright4=c77dff
-    '';
+    "xdg/foot/foot.ini".source = ../../layer/assets/foot.ini;
   };
   xdg.portal = {
     enable = true;
@@ -144,7 +131,9 @@ in
     extraPortals = [ pkgs.xdg-desktop-portal-gtk ];
     config.common.default = [ "wlr" "gtk" ];
   };
-  fonts.packages = with pkgs; [ inter jetbrains-mono noto-fonts-color-emoji dejavu_fonts ];
+  # JStarx and the programs around it write in Barlow (it comes with the theme); web pages that do not bring
+  # a font of their own stay in Inter, which is as wide as their makers expect
+  fonts.packages = with pkgs; [ J.jstarx-theme inter jetbrains-mono noto-fonts-color-emoji dejavu_fonts ];
   fonts.fontconfig.defaultFonts = { sansSerif = [ "Inter" "DejaVu Sans" ]; monospace = [ "JetBrains Mono" ]; emoji = [ "Noto Color Emoji" ]; };
 
   environment.systemPackages = with pkgs; [
@@ -173,13 +162,11 @@ in
     };
     preferences = {
       "widget.use-xdg-desktop-portal.file-picker" = 1;
-      "ui.systemUsesDarkTheme" = 1;
       # lighter on a 4 GB Jetson: fewer content processes, cache in RAM instead of the SD card
       "dom.ipc.processCount" = 2;
       "browser.cache.disk.enable" = false;
       "browser.cache.memory.capacity" = 65536;
       "browser.sessionstore.interval" = 60000;
-      "browser.theme.toolbar-theme" = 0;
       "browser.tabs.inTitlebar" = 1;   # Firefox draws its own top bar, which curves around the island
       "toolkit.legacyUserProfileCustomizations.stylesheets" = true;   # use the JStarx userChrome.css
       "media.ffmpeg.vaapi.enabled" = false;
@@ -208,8 +195,17 @@ in
   networking.modemmanager.enable = false;
 
   # ------------------------------------------------------------------ network, sound, casting
+  # The name from Settings, You. NixOS writes its own name into this file at every start, so this comes right after that.
+  # Then systemd reads the file, before any program starts. (Avahi asks the system for the name instead of a fixed one.)
+  system.activationScripts.jstarx-name = lib.stringAfter [ "etc" ] ''
+    name=$(head -n 1 /var/lib/jstarx/hostname 2>/dev/null || true)
+    case "$name" in
+      "" | *[!A-Za-z0-9-]*) ;;
+      *) echo "$name" > /etc/hostname.new && mv -f /etc/hostname.new /etc/hostname ;;
+    esac
+  '';
   networking.networkmanager.enable = true;
-  services.avahi = { enable = true; nssmdns4 = true; publish = { enable = true; addresses = true; workstation = true; }; };
+  services.avahi = { enable = true; hostName = ""; nssmdns4 = true; publish = { enable = true; addresses = true; workstation = true; }; };
   networking.firewall = {
     enable = true;
     allowedTCPPorts = [ 7236 7250 8765 8091 ];   # Miracast, StarCast stream, AI model server
@@ -256,10 +252,15 @@ in
     "vm.dirty_writeback_centisecs" = 1500;  # write to the SD card in bigger, rarer batches
     "vm.dirty_expire_centisecs" = 3000;
   };
-  systemd.settings.Manager = { RuntimeWatchdogSec = "30s"; RebootWatchdogSec = "2min"; };
+  # A program that does not want to end gets 20 seconds and not 90. (StarAI's jobs have a limit of their own, and the apps of
+  # JStarx have saved everything before.)
+  systemd.settings.Manager = { RuntimeWatchdogSec = "30s"; RebootWatchdogSec = "2min"; DefaultTimeoutStopSec = "20s"; };
   # never stop at a rescue prompt: keep starting, then auto-repair takes over
   systemd.enableEmergencyMode = false;
   services.logind.settings.Login = { HandlePowerKey = "poweroff"; IdleAction = "ignore"; };
+  # A program that crashes is only noted. Keeping a picture of its memory took a minute in the emulated board, and until that
+  # was done the desk could not come back. It also fills and wears out the card.
+  systemd.coredump.settings.Coredump = { Storage = "none"; ProcessSizeMax = 0; };
   services.journald.extraConfig = ''
     SystemMaxUse=100M
     RuntimeMaxUse=32M
@@ -270,10 +271,12 @@ in
   systemd.services.sshd.wantedBy = lib.mkForce [ ];
 
   # ------------------------------------------------------------------ Nix (updates + Star Store installs)
+  # Everybody may install what cache.nixos.org has. Nobody is a "trusted user": that is root without a password.
   nix.settings = {
     experimental-features = [ "nix-command" "flakes" ];
-    trusted-users = [ "root" "@wheel" ];
     auto-optimise-store = true;
+    # The only list of programs is the one below. Nix would ask GitHub for more of them at every install, and stop without an answer.
+    flake-registry = pkgs.writeText "flake-registry.json" ''{"flakes":[],"version":2}'';
   };
   nix.registry = lib.mkIf (nixpkgsSrc != null) { nixpkgs.to = { type = "path"; path = nixpkgsSrc; }; };
   nix.nixPath = lib.mkIf (nixpkgsSrc != null) [ "nixpkgs=${nixpkgsSrc}" ];
@@ -284,8 +287,8 @@ in
     "d /run/jstarx 0755 root root -"
     "d /var/lib/jstarx 0755 root root -"
     "d /var/lib/jstarx/flags 0755 root root -"
-    "d /var/lib/starai 0750 starai starai -"
-    "d /var/lib/starai/jobs 0750 starai starai -"
+    "d /var/lib/starai 0751 starai starai -"
+    "d /var/lib/starai/jobs 0751 starai starai -"
     "d /var/lib/spark 0755 root root -"
     "d /var/lib/spark/models 0755 root root -"
   ];
@@ -325,7 +328,7 @@ in
     description = "JStarx auto-repair (checks and fixes JStarx files at boot)";
     wantedBy = [ "multi-user.target" ];
     before = [ "display-manager.service" "greetd.service" ];
-    path = with pkgs; [ systemd nix coreutils ];
+    path = with pkgs; [ systemd nix coreutils util-linux ];
     script = ''
       if grep -q 'jstarx.repair=deep' /proc/cmdline; then
         ${pkgs.plymouth}/bin/plymouth display-message --text="JStarx Recovery: checking every system file…" 2>/dev/null || true

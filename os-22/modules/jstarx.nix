@@ -1,5 +1,5 @@
 # JStarx OS: the whole system, stacked on the StarX Kernel.
-{ config, lib, pkgs, wifiModules, nixpkgsSrc ? null, ... }:
+{ config, lib, pkgs, wifiModules, sparkEngine, nixpkgsSrc ? null, ... }:
 
 let
   J = pkgs;
@@ -11,9 +11,10 @@ let
   x11Session = pkgs.writeShellScript "jstarx-x11-session" ''
     export XDG_CURRENT_DESKTOP=JStarx XDG_SESSION_DESKTOP=JStarx XDG_SESSION_TYPE=x11
     export GDK_BACKEND=x11 MOZ_ENABLE_WAYLAND=0 MOZ_LEGACY_PROFILES=1 STARX_GPU=never LIBGL_ALWAYS_SOFTWARE=1
+    export MOZ_GTK_TITLEBAR_DECORATION=client   # Firefox draws its own top bar, which steps around the island
     export GTK_THEME=JStarx
-    export STARX_NO_WELCOME=1
-    export JSTARX_LAYER=${layer} STARX_APP_BIN=${layer}/bin/starx-app STARX_PYTHON=${runtime}/bin/starx-python
+    # this system always runs the JStarx that is built into it (an update replaces both together)
+    export JSTARX_LAYER_FIXED=1 JSTARX_LAYER=${layer} STARX_APP_BIN=${layer}/bin/starx-app STARX_PYTHON=${runtime}/bin/starx-python
     export PATH=${layer}/bin:${core}/bin:${runtime}/bin:$PATH
     xset s off || true
     xset -dpms || true
@@ -24,25 +25,9 @@ let
   '';
   version = (lib.importJSON ../../layer/layer.json).version;
   codename = (lib.importJSON ../../layer/layer.json).codename;
-  greetdToml = pkgs.writeShellScript "jstarx-greetd-config" ''
-    # Autologin is on unless the user switched it off in Settings.
-    mkdir -p /run/jstarx
-    {
-      echo '[terminal]'
-      echo 'vt = 1'
-      echo '[default_session]'
-      echo 'command = "${pkgs.greetd.tuigreet}/bin/tuigreet --time --remember --asterisks --greeting \"Welcome to JStarx\" --cmd ${core}/bin/starx-session"'
-      echo 'user = "greeter"'
-      if [ ! -e /var/lib/jstarx/flags/no-autologin ]; then
-        echo '[initial_session]'
-        echo 'command = "${core}/bin/starx-session"'
-        echo 'user = "storm"'
-      fi
-    } > /run/jstarx/greetd.toml
-  '';
 in
 {
-  imports = [ ./bootloader.nix ];
+  imports = [ ./bootloader.nix ./bootscreen.nix ];
 
   nixpkgs.overlays = [ (import ../pkgs) ];
   nixpkgs.localSystem.system = "aarch64-linux";
@@ -51,6 +36,8 @@ in
 
   # ------------------------------------------------------------------ branding
   system.nixos.label = "jstarx-${version}";
+  services.getty.greetingLine = "JStarx ${version} (\\l)";
+  services.getty.helpLine = lib.mkForce "This is a text screen. Ctrl+Alt+F7 goes back to your desk.";
 
   # ------------------------------------------------------------------ StarX Kernel + hardware
   # The image's own kernel (only used by the QEMU check). The board runs NVIDIA's 4.9.337-tegra kernel from
@@ -87,25 +74,8 @@ in
     fi
   '';
 
-  # Once the desktop is up, the running version becomes the "good" one that start-up falls back to.
-  systemd.services.jstarx-board-ok = {
-    description = "Keep this system version (it reached the desktop)";
-    wantedBy = [ "multi-user.target" ];
-    after = [ "display-manager.service" ];
-    path = [ pkgs.coreutils pkgs.systemd ];
-    script = ''
-      sleep 90
-      systemctl is-active --quiet display-manager.service || exit 0
-      S=/boot/jstarx-board
-      current=$(readlink -f /run/booted-system)
-      [ "$current" = "$(cat $S/next 2>/dev/null)" ] || exit 0
-      echo "$current" > $S/good
-      echo 0 > $S/tries
-      mkdir -p /nix/var/nix/gcroots/jstarx
-      ln -sfn "$current" /nix/var/nix/gcroots/jstarx/good
-      sync
-    '';
-  };
+  # A new version is kept once its desk has appeared; otherwise start-up falls back to the one before.
+  # That is decided in pkgs/jstarx-core/jstarx_core/board.py and ../board-init.sh.
   boot.initrd.includeDefaultModules = false;
   boot.initrd.availableKernelModules = [ ];   # everything needed to start is built into the kernel
   # if anything freezes while starting, the watchdog restarts the Jetson (and auto-repair counts it)
@@ -136,13 +106,8 @@ in
     enable = true;
     theme = "jstarx";
     themePackages = [ J.jstarx-plymouth ];
-    font = "${pkgs.inter}/share/fonts/opentype/Inter-Regular.otf";
+    font = "${../../layer/assets/fonts}/BarlowSemiCondensed-SemiBold.ttf";
   };
-  # Plymouth only uses a graphics card that udev has finished setting up. Without this wait it
-  # can look too early, miss the card and show text instead of the boot screen.
-  boot.initrd.systemd.services.plymouth-start.preStart = lib.mkAfter ''
-    udevadm settle --timeout=15 || true
-  '';
 
   # ------------------------------------------------------------------ users
   users.groups.jstarx = { };
@@ -163,66 +128,35 @@ in
     enable = true;
     videoDrivers = [ "fbdev" ];
     windowManager.openbox.enable = true;
-    displayManager.lightdm = {
-      enable = true;
-      greeter.enable = false;
-      autoLogin = { enable = true; user = "storm"; };
-    };
+    displayManager.lightdm = { enable = true; greeter.enable = false; };
+    displayManager.autoLogin = { enable = true; user = "storm"; };
     displayManager.session = [ { manage = "desktop"; name = "jstarx"; start = "exec ${x11Session}"; } ];
     displayManager.defaultSession = "jstarx";
   };
-  services.greetd = {
-    enable = false;
-    settings.default_session = { command = "${core}/bin/starx-session"; user = "storm"; };
-  };
-  systemd.services.greetd = {
-    unitConfig.After = lib.mkAfter [ "starxd.service" "jstarx-repair.service" ];
-    serviceConfig.ExecStartPre = [ "${greetdToml}" ];
-    serviceConfig.ExecStart = lib.mkForce "${pkgs.greetd.greetd}/bin/greetd --config /run/jstarx/greetd.toml";
-  };
   environment.etc = {
-    "xdg/labwc/rc.xml".source = ../config/labwc/rc.xml;
-    "xdg/labwc/autostart".source = ../config/labwc/autostart;
-    "xdg/labwc/environment".source = ../config/labwc/environment;
-    "xdg/labwc/menu.xml".source = ../config/labwc/menu.xml;
     "jstarx/factory-layer".source = layer;
     "jstarx/version".text = "${version}\n";
     "xdg/gtk-3.0/settings.ini".text = ''
       [Settings]
       gtk-theme-name=JStarx
-      gtk-application-prefer-dark-theme=true
-      gtk-font-name=Inter 11
+      gtk-font-name=Barlow Semi Condensed, 12
       gtk-cursor-theme-size=24
-    '';
-    "xdg/foot/foot.ini".text = ''
-      font=JetBrains Mono:size=11
-      pad=12x10
-      [colors]
-      alpha=0.95
-      background=160433
-      foreground=f6f0ff
-      regular1=ff6b81
-      regular2=5dffb0
-      regular3=ffd166
-      regular4=9d4edd
-      regular5=ff7ac6
-      regular6=4fd1ff
-      bright4=c77dff
     '';
   };
   xdg.portal = {
     enable = true;
-    wlr.enable = true;
     extraPortals = [ pkgs.xdg-desktop-portal-gtk ];
   };
-  fonts.fonts = with pkgs; [ inter jetbrains-mono noto-fonts-emoji dejavu_fonts ];
+  # JStarx and the programs around it write in Barlow (it comes with the theme); web pages that do not bring
+  # a font of their own stay in Inter, which is as wide as their makers expect
+  fonts.fonts = with pkgs; [ J.jstarx-theme inter jetbrains-mono noto-fonts-emoji dejavu_fonts ];
   fonts.fontconfig.defaultFonts = { sansSerif = [ "Inter" "DejaVu Sans" ]; monospace = [ "JetBrains Mono" ]; emoji = [ "Noto Color Emoji" ]; };
 
   environment.systemPackages = with pkgs; [ firefox
     core runtime J.jstarx-theme
-    xorg.xset xorg.xcompmgr xorg.xprop xorg.xrandr wmctrl xdotool pulseaudio openbox xterm labwc swayidle wlrctl wlr-randr grim foot wf-recorder ffmpeg
+    xorg.xset xorg.xcompmgr xorg.xprop xorg.xrandr wmctrl xdotool scrot pulseaudio openbox xterm ffmpeg
     gnome-network-displays networkmanager wireplumber libnotify xdg-utils
-    git curl htop
+    sparkEngine git curl htop
   ];
   environment.sessionVariables = {
     JSTARX_RUN = "/run/jstarx";
@@ -242,12 +176,10 @@ in
     Homepage = { URL = "about:home"; StartPage = "homepage"; };
     Preferences = lib.mapAttrs (_: v: { Value = v; Status = "default"; }) {
       "widget.use-xdg-desktop-portal.file-picker" = 1;
-      "ui.systemUsesDarkTheme" = 1;
       "dom.ipc.processCount" = 2;
       "browser.cache.disk.enable" = false;
       "browser.cache.memory.capacity" = 65536;
       "browser.sessionstore.interval" = 60000;
-      "browser.theme.toolbar-theme" = 0;
       "browser.tabs.inTitlebar" = 1;
       "toolkit.legacyUserProfileCustomizations.stylesheets" = true;
       "media.ffmpeg.vaapi.enabled" = false;
@@ -274,11 +206,21 @@ in
   environment.defaultPackages = [ ];
 
   # ------------------------------------------------------------------ network, sound, casting
+  networking.hostName = "jstarx";   # the board's name on the network, until somebody gives it another one
+  # The name from Settings, You. NixOS writes its own name into this file at every start, so this comes right after that.
+  # Then systemd reads the file, before any program starts. (Avahi asks the system for the name instead of a fixed one.)
+  system.activationScripts.jstarx-name = lib.stringAfter [ "etc" ] ''
+    name=$(head -n 1 /var/lib/jstarx/hostname 2>/dev/null || true)
+    case "$name" in
+      "" | *[!A-Za-z0-9-]*) ;;
+      *) echo "$name" > /etc/hostname.new && mv -f /etc/hostname.new /etc/hostname ;;
+    esac
+  '';
   networking.networkmanager.enable = true;
   # NVIDIA's Realtek driver is more reliable without random scan addresses and Wi-Fi power saving
   networking.networkmanager.wifi.scanRandMacAddress = false;
   networking.networkmanager.wifi.powersave = false;
-  services.avahi = { enable = true; nssmdns = true; publish = { enable = true; addresses = true; workstation = true; }; };
+  services.avahi = { enable = true; hostName = ""; nssmdns = true; publish = { enable = true; addresses = true; workstation = true; }; };
   networking.firewall = {
     # off on the 4.9 board kernel: its netfilter modules do not match this firewall (see the boot log)
     enable = false;
@@ -298,6 +240,7 @@ in
       disk=/dev/$(lsblk -npo PKNAME "$dev" | head -n 1 | xargs basename)
       part=$(cat /sys/class/block/$(basename "$dev")/partition)
       echo ",+" | sfdisk -N "$part" --no-reread "$disk" || true
+      partx -u -n "$part" "$disk" || true   # the card is in use: without this its new size only counts after a restart
       resize2fs "$dev" || true
     '';
   };
@@ -312,7 +255,7 @@ in
   systemd.services.jstarx-swap = {
     description = "JStarx swap file (up to 8 GB, sized to fit the SD card)";
     wantedBy = [ "multi-user.target" ];
-    after = [ "local-fs.target" ];
+    after = [ "local-fs.target" "jstarx-grow-root.service" ];   # first the card's real size
     path = with pkgs; [ util-linux coreutils ];
     serviceConfig = { Type = "oneshot"; RemainAfterExit = true; };
     script = ''
@@ -337,30 +280,37 @@ in
     '';
   };
   boot.kernel.sysctl = {
-    "vm.swappiness" = 200;              # the most the kernel allows: idle memory goes to swap first (0-200)
+    "vm.swappiness" = 100;              # the most the board's 4.9 kernel allows (0-100): idle memory goes to swap first
     "vm.watermark_scale_factor" = 125;  # start freeing memory before it runs out
     "vm.page-cluster" = 0;              # zram works best one page at a time
     "vm.dirty_writeback_centisecs" = 1500;  # write to the SD card in bigger, rarer batches
     "vm.dirty_expire_centisecs" = 3000;
   };
-  systemd.extraConfig = "RuntimeWatchdogSec=30s\nRebootWatchdogSec=2min";
+  # A program that does not want to end gets 20 seconds and not 90: lightdm sometimes hangs at a restart. (StarAI's jobs have
+  # a limit of their own, and the apps of JStarx have saved everything before.)
+  systemd.extraConfig = "RuntimeWatchdogSec=30s\nRebootWatchdogSec=2min\nDefaultTimeoutStopSec=20s";
   # never stop at a rescue prompt: keep starting, then auto-repair takes over
   systemd.enableEmergencyMode = false;
   services.logind.extraConfig = "HandlePowerKey=poweroff\nIdleAction=ignore";
+  # A program that crashes is only noted. Keeping a picture of its memory took a minute in the emulated board, and until that
+  # was done the desk could not come back. It also fills and wears out the card.
+  systemd.coredump.extraConfig = "Storage=none\nProcessSizeMax=0";
   services.journald.extraConfig = ''
     SystemMaxUse=100M
     RuntimeMaxUse=32M
   '';
 
   # ------------------------------------------------------------------ SSH (off until switched on in Settings)
-  services.openssh = { enable = true; extraConfig = "PermitRootLogin no"; };
+  services.openssh = { enable = true; permitRootLogin = "no"; };
   systemd.services.sshd.wantedBy = lib.mkForce [ ];
 
   # ------------------------------------------------------------------ Nix (updates + Star Store installs)
+  # Everybody may install what cache.nixos.org has. Nobody is a "trusted user": that is root without a password.
   nix.settings = {
     experimental-features = [ "nix-command" "flakes" ];
-    trusted-users = [ "root" "@wheel" ];
     auto-optimise-store = true;
+    # The only list of programs is the one below. Nix would ask GitHub for more of them at every install, and stop without an answer.
+    flake-registry = pkgs.writeText "flake-registry.json" ''{"flakes":[],"version":2}'';
   };
   nix.registry = lib.mkIf (nixpkgsSrc != null) { nixpkgs.to = { type = "path"; path = nixpkgsSrc; }; };
   nix.nixPath = lib.mkIf (nixpkgsSrc != null) [ "nixpkgs=${nixpkgsSrc}" ];
@@ -371,8 +321,8 @@ in
     "d /run/jstarx 0755 root root -"
     "d /var/lib/jstarx 0755 root root -"
     "d /var/lib/jstarx/flags 0755 root root -"
-    "d /var/lib/starai 0750 starai starai -"
-    "d /var/lib/starai/jobs 0750 starai starai -"
+    "d /var/lib/starai 0751 starai starai -"
+    "d /var/lib/starai/jobs 0751 starai starai -"
     "d /var/lib/spark 0755 root root -"
     "d /var/lib/spark/models 0755 root root -"
   ];
@@ -381,15 +331,16 @@ in
     description = "JStarx system helper";
     wantedBy = [ "multi-user.target" ];
     after = [ "jstarx-repair.service" ];
-    path = with pkgs; [ systemd nix coreutils util-linux gnutar gzip zstd shadow ];
+    path = with pkgs; [ systemd nix coreutils util-linux gnutar gzip zstd shadow sparkEngine ];
     environment.JSTARX_UNIX_CHKPWD = "${pkgs.pam}/bin/unix_chkpwd";
+    environment.JSTARX_LAYER_FIXED = "1";
     serviceConfig = { ExecStart = "${core}/bin/starxd"; Restart = "always"; RestartSec = 2; };
   };
 
   systemd.services.starai = {
     description = "StarAI 24/7 job runner";
     wantedBy = [ "multi-user.target" ];
-    path = with pkgs; [ systemd coreutils ];
+    path = with pkgs; [ systemd coreutils sparkEngine ];
     environment.STARAI_PYTHON = "${core.python}/bin/python3";
     serviceConfig = { ExecStart = "${core}/bin/starai"; Restart = "always"; RestartSec = 5; };
   };
@@ -397,7 +348,7 @@ in
   systemd.services.spark = {
     description = "Spark 1 assistant engine (llama.cpp)";
     wantedBy = [ "multi-user.target" ];
-    path = with pkgs; [ core.python ];
+    path = with pkgs; [ sparkEngine core.python ];
     serviceConfig = {
       ExecStart = "${core}/bin/spark-serve";
       Restart = "on-failure";
@@ -411,16 +362,9 @@ in
   systemd.services.jstarx-repair = {
     description = "JStarx auto-repair (checks and fixes JStarx files at boot)";
     wantedBy = [ "multi-user.target" ];
-    before = [ "display-manager.service" "greetd.service" ];
-    path = with pkgs; [ systemd nix coreutils ];
-    script = ''
-      if grep -q 'jstarx.repair=deep' /proc/cmdline; then
-        ${pkgs.plymouth}/bin/plymouth display-message --text="JStarx Recovery: checking every system file…" 2>/dev/null || true
-        exec ${core}/bin/jstarx-repair deep
-      fi
-      exec ${core}/bin/jstarx-repair quick
-    '';
-    serviceConfig = { Type = "oneshot"; RemainAfterExit = true; TimeoutStartSec = "6h"; };
+    before = [ "display-manager.service" ];
+    path = with pkgs; [ systemd nix coreutils util-linux ];
+    serviceConfig = { Type = "oneshot"; RemainAfterExit = true; ExecStart = "${core}/bin/jstarx-repair quick"; TimeoutStartSec = "5min"; };
   };
 
   systemd.services.jstarx-update = {
@@ -428,6 +372,7 @@ in
     after = [ "network-online.target" ];
     wants = [ "network-online.target" ];
     path = with pkgs; [ systemd coreutils nix gnutar zstd ];
+    environment.JSTARX_LAYER_FIXED = "1";   # JStarx comes along inside the system: there is only one thing to update
     serviceConfig = { Type = "oneshot"; ExecStart = "${core}/bin/jstarx-update auto"; Nice = 10; TimeoutStartSec = "6h"; };
   };
   systemd.timers.jstarx-update = {

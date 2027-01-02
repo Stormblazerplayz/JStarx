@@ -11,11 +11,11 @@ The desktop is included (see below). Not included yet: Spark, StarAI, the Star S
 
 ## The desktop
 
-The installer adds the JStarx desktop (StarShell) on the openbox window manager. After the install, log out and choose **JStarx** at the login screen.
+The installer adds the JStarx desk on the openbox window manager. After the install, log out and choose **JStarx** at the login screen.
 
-- The dock, the Dynamic Island, the launchpad and the apps look and work the same as on the SD card image.
-- Keys: Super+A launchpad, Super+Space Spark, Super+C control center, Super+P power, Super+E Settings, Super+B Firefox, Super+Return terminal (xterm), Super+Q close the window, Print takes a screenshot.
-- Power saving: the screen turns off after the time you set. The desktop does not dim first.
+- The desk, the rail, the island, the cards and the apps are the same as on the SD card images.
+- The keys are the same too: see [Keys](../README.md#keys) in the main guide. The terminal is xterm.
+- Power saving: the screen turns off after the time you set. It does not dim first.
 
 ## Install
 
@@ -37,6 +37,17 @@ The installer adds the JStarx desktop (StarShell) on the openbox window manager.
    The last command should print `100`.
 
 If something fails, read the log, for example `journalctl -u jstarx-starxd -n 40`.
+
+Run it again after you got a newer copy of this repo: it replaces the old version. Your files and settings stay.
+
+## Take it off again
+
+```bash
+sudo ./uninstall.sh
+```
+
+This deletes JStarx, its swap file and its services. Everything in your home folder stays, and so do the programs that
+came from Ubuntu (openbox, Firefox and so on).
 
 ## Test without installing
 

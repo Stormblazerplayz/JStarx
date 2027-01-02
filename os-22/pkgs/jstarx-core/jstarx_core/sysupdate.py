@@ -6,25 +6,29 @@ GitHub Actions publishes each new build of the board image as a release called b
 (The system-<number> releases are for the newer JStarx image and are not used here.)
 
 Installing: fetch the parts from cache.nixos.org, unpack our cache, let Nix copy everything into
-place, then tell /sbin/init (os-22/board-init.sh) to start the new system next time. If it does not
-reach the desktop twice in a row, /sbin/init goes back to the last one that did.
+place, read the new files back from the card, then tell /sbin/init (os-22/board-init.sh) to start the new system
+next time. If its desk does not appear in two starts, the last version that worked comes back (board.py).
 """
+import contextlib
 import json
 import os
+import re
 import shutil
 import subprocess
-import time
+import threading
+import urllib.error
 import urllib.request
 
-from .common import REPO, STATE, log, merge_status, status
+from . import board
+from .common import REPO, STATE, Busy, fetch, log, merge_status, no_internet, only_one, run, sha256_file, status
 
 UA = {"User-Agent": "JStarx-SystemUpdate/1.0", "Accept": "application/vnd.github+json"}
 WORK = os.path.join(STATE, "system-update")
+REPAIR = os.path.join(STATE, "system-repair")
+NIXOS = "https://cache.nixos.org/"
 PROFILE = os.environ.get("JSTARX_SYSTEM_PROFILE", "/nix/var/nix/profiles/system")
 CURRENT = os.environ.get("JSTARX_CURRENT_SYSTEM", "/run/current-system")
 PREFIX = "board-"
-BOOT = os.environ.get("JSTARX_BOARD_BOOT", "/boot/jstarx-board")
-GCROOTS = os.environ.get("JSTARX_GCROOTS", "/nix/var/nix/gcroots/jstarx")
 
 
 def _get(url, timeout=30):
@@ -32,14 +36,15 @@ def _get(url, timeout=30):
         return r.read()
 
 
-def latest_release():
-    """The newest board-* release of the repo, or None."""
+def releases():
+    """The board-* releases of the repo, the newest first."""
     rels = json.loads(_get(f"https://api.github.com/repos/{REPO}/releases?per_page=30"))
     rels = [r for r in rels if str(r.get("tag_name", "")).startswith(PREFIX) and not r.get("draft")]
-    if not rels:
-        return None
-    rels.sort(key=lambda r: (_build_number(r), r.get("published_at") or r.get("created_at") or ""), reverse=True)
-    return rels[0]
+    return sorted(rels, key=lambda r: (_build_number(r), r.get("published_at") or r.get("created_at") or ""), reverse=True)
+
+
+def latest_release():
+    return (releases() or [None])[0]
 
 
 def _build_number(rel):
@@ -62,45 +67,20 @@ def _current_system():
         return ""
 
 
-def _read(name):
-    try:
-        with open(os.path.join(BOOT, name)) as f:
-            return f.readline().strip()
-    except OSError:
-        return ""
-
-
-def _write(name, text):
-    """Replace a boot file in one step and write it to the card, so a power cut cannot damage it."""
-    path = os.path.join(BOOT, name)
-    with open(path + ".new", "w") as f:
-        f.write(text + "\n")
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(path + ".new", path)
-
-
-def _start_next(target):
-    """Make /sbin/init start this system next time (and keep it from being cleaned up)."""
-    os.makedirs(GCROOTS, exist_ok=True)
-    link = os.path.join(GCROOTS, "next")
-    if os.path.lexists(link):
-        os.remove(link)
-    os.symlink(target, link)
-    _write("tries", "0")
-    _write("next", target)
-    try:
-        os.remove(os.path.join(BOOT, "bad"))
-    except OSError:
-        pass
-    os.sync()
+def _alone():
+    return only_one("system-update", "a system update is being installed already")
 
 
 def check():
+    with _alone():  # else it would say "ready to download" in the middle of the download
+        return _check()
+
+
+def _check():
     try:
         rel = latest_release()
     except Exception as e:
-        return _publish(state="error", message=f"Could not reach GitHub: {str(e)[:150]}")
+        return _trouble(e)
     if not rel or not _asset(rel, "system.json"):
         return _publish(state="up-to-date", message="No system updates have been published yet")
     info = json.loads(_get(_asset(rel, "system.json")["browser_download_url"]))
@@ -109,11 +89,11 @@ def check():
         return _publish(state="error", message="The system update description is damaged")
     if target == _current_system():
         return _publish(state="up-to-date", version=info.get("version"), message="JStarx is up to date")
-    if target == _read("next"):
+    if target == board.read("next"):
         return _publish(state="ready", version=info.get("version"), message="The update is installed: restart to finish")
-    if target == _read("bad"):
-        return _publish(state="up-to-date", version=info.get("version"),
-                        message="The newest update did not start, so JStarx kept the version that works")
+    if target == board.read("bad"):
+        return _publish(state="rolled-back", version=info.get("version"),
+                        message="The newest version did not work here, so JStarx went back to the one before it")
     size = (_asset(rel, "system-cache.tar.zst") or {}).get("size", 0)
     return _publish(state="available", version=info.get("version"), release=rel.get("tag_name"), size=size,
                     message=f"A system update is ready to download ({size / 1e6:.0f} MB)")
@@ -124,17 +104,112 @@ def _publish(**fields):
     return fields
 
 
-def _run(cmd, step, timeout=6 * 3600):
+def _trouble(e):
+    """Say what went wrong. No internet is not a fault: the timer looks again in some hours."""
+    if no_internet(e):
+        return _publish(state="offline", message="There is no internet right now. JStarx looks again later")
+    return _publish(state="error", message=f"GitHub did not answer (error {e.code})" if isinstance(e, urllib.error.HTTPError) else str(e)[:300])
+
+
+def _run(cmd, step, timeout=6 * 3600, tell=True):
     log("system update:", step)
-    _publish(state="installing", message=step)
+    if tell:
+        _publish(state="installing", message=step)
     r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, timeout=timeout)
     if r.returncode != 0:
         raise RuntimeError(f"{step} failed: {r.stdout.strip()[-300:]}")
     return r.stdout
 
 
+def _fetch(rel, folder, tell=None):
+    """Download the parts of a release that only JStarx has, and unpack them into a folder that Nix can read."""
+    cache = _asset(rel, "system-cache.tar.zst")
+    os.makedirs(folder, exist_ok=True)
+    free = shutil.disk_usage(folder).free
+    if free < cache.get("size", 0) * 4 + (1 << 30):
+        raise RuntimeError(f"not enough free space for the system update ({free / 1e9:.1f} GB free)")
+    archive = folder + ".tar.zst"
+    fetch(cache["browser_download_url"], archive, cache.get("size", 0), tell, UA["User-Agent"])
+    if str(cache.get("digest") or "").startswith("sha256:") and sha256_file(archive) != cache["digest"][7:]:
+        raise RuntimeError("the update was damaged on its way, try again")
+    _run(["tar", "-I", "zstd", "-xf", archive, "-C", folder], "Unpacking the update", tell=tell is not None)
+    os.remove(archive)
+
+
+def _fetch_from_nixos(part, folder):
+    """Download one part of the system from cache.nixos.org into that folder. False when it does not have this part."""
+    name = os.path.basename(part)[:32] + ".narinfo"
+    try:
+        info = _get(NIXOS + name).decode()
+    except urllib.error.HTTPError as e:
+        if e.code in (403, 404):
+            return False
+        raise
+    url = re.search(r"^URL: (nar/[\w.-]+)$", info, re.M).group(1)
+    os.makedirs(os.path.join(folder, "nar"), exist_ok=True)
+    fetch(NIXOS + url, os.path.join(folder, url), agent=UA["User-Agent"])
+    with open(os.path.join(folder, name), "w") as f:
+        f.write(info)
+    return True
+
+
+def _own_release():
+    """The release that brought the running system, or else the newest one (most parts stay the same)."""
+    here, newest = _current_system(), None
+    for rel in releases()[:10]:
+        if _asset(rel, "system.json") and _asset(rel, "system-cache.tar.zst"):
+            newest = newest or rel
+            if json.loads(_get(_asset(rel, "system.json")["browser_download_url"])).get("system") == here:
+                return rel
+    return newest
+
+
+@contextlib.contextmanager
+def fresh_parts(parts):
+    """For repairs: fresh copies of these parts of the running system, in a folder that Nix can read. Nix throws the damaged
+    part away before it reads the new one. That is why everything is on the card first: a lost connection leaves no hole."""
+    with _alone():
+        shutil.rmtree(REPAIR, ignore_errors=True)
+        folder = os.path.join(REPAIR, "cache")
+        os.makedirs(folder)
+        try:
+            with open(os.path.join(folder, "nix-cache-info"), "w") as f:
+                f.write("StoreDir: /nix/store\n")
+            ours = [part for part in parts if not _fetch_from_nixos(part, folder)]
+            if ours:  # only JStarx has them
+                rel = _own_release()
+                if rel:
+                    _fetch(rel, folder)
+            yield folder
+        finally:
+            shutil.rmtree(REPAIR, ignore_errors=True)
+
+
 def apply():
-    if not os.path.isdir(BOOT):
+    """Install the newest system: the running one stays until the next start."""
+    with _alone():
+        return _apply()
+
+
+def start():
+    """The same in the background, for the button. When it is happening already, that is said at once."""
+    alone = _alone()
+    alone.__enter__()
+
+    def work():
+        try:
+            _apply()
+        except Exception as e:
+            log("system update failed:", e)
+            _trouble(e)
+        finally:
+            alone.__exit__(None, None, None)
+    threading.Thread(target=work, daemon=True).start()
+
+
+def _apply():
+    from . import repair
+    if not board.is_board():
         raise RuntimeError("this card was not flashed with a board image that can update itself")
     rel = latest_release()
     if not rel:
@@ -154,40 +229,29 @@ def apply():
         _run(["nix-store", "--gc"], "Freeing space")
     except (RuntimeError, subprocess.TimeoutExpired) as e:
         log("system update: cleanup skipped:", e)
-    free = shutil.disk_usage(WORK).free
-    if free < cache.get("size", 0) * 4 + (1 << 30):
-        raise RuntimeError(f"not enough free space for the system update ({free / 1e9:.1f} GB free)")
     try:
         # 1. download our part of the system (with progress)
-        archive = os.path.join(WORK, "system-cache.tar.zst")
-        req = urllib.request.Request(cache["browser_download_url"], headers={"User-Agent": UA["User-Agent"]})
-        total, got, last = cache.get("size", 0), 0, 0
-        with urllib.request.urlopen(req, timeout=60) as r, open(archive, "wb") as out:
-            while True:
-                chunk = r.read(1 << 20)
-                if not chunk:
-                    break
-                out.write(chunk)
-                got += len(chunk)
-                if time.time() - last > 1:
-                    last = time.time()
-                    _publish(state="downloading", progress=round(100 * got / total) if total else None,
-                             message="Downloading the system update")
-        if total and got != total:
-            raise RuntimeError("the download did not finish, try again")
         cache_dir = os.path.join(WORK, "cache")
-        os.makedirs(cache_dir)
-        _run(["tar", "-I", "zstd", "-xf", archive, "-C", cache_dir], "Unpacking the update")
-        os.remove(archive)
+        size = cache.get("size", 0)
+
+        def tell(got, waiting):
+            _publish(state="downloading", progress=round(100 * got / size) if size else None,
+                     message="The internet is gone. It goes on when it is back" if waiting else "Downloading the system update")
+        _fetch(rel, cache_dir, tell)
         # 2. everything else comes from cache.nixos.org; ours from the unpacked cache
         _run(["nix-store", "--realise", target,
               "--option", "extra-substituters", f"file://{cache_dir}",
               "--option", "require-sigs", "false",   # our cache is checked by its download from this repo
               "--option", "builders", ""],          # never try to build anything on the Jetson
              "Installing the new system")
-        # 3. start it next time (/sbin/init goes back to the last good version if it fails twice)
+        # 3. read the new parts once more from the card, before anything starts from them
+        parts = _run(["nix-store", "--query", "--requisites", target], "Checking the new files").split()
+        here = run(["nix-store", "--query", "--requisites", _current_system()], timeout=900)
+        here = set(here.stdout.split()) if here is not None and here.returncode == 0 else ()
+        repair.read_back([part for part in parts if part.startswith("/nix/store/") and part not in here], cache_dir)
+        # 4. start it next time (/sbin/init goes back to the last good version if it fails twice)
         _run(["nix-env", "-p", PROFILE, "--set", target], "Adding the new system")
-        _start_next(target)
+        board.start_next(target)
     finally:
         shutil.rmtree(WORK, ignore_errors=True)
     done = {"state": "ready", "version": info.get("version"), "message": "System update installed: restart to finish"}
@@ -196,11 +260,11 @@ def apply():
 
 
 def auto():
-    res = check()
-    if res.get("state") == "available":
-        try:
-            return apply()
-        except Exception as e:
-            log("system update failed:", e)
-            return _publish(state="error", message=str(e)[:300])
-    return res
+    try:
+        res = check()
+        return apply() if res.get("state") == "available" else res
+    except Busy:
+        return {"state": "installing"}  # somebody pressed the button before the timer came
+    except Exception as e:
+        log("system update failed:", e)
+        return _trouble(e)

@@ -8,7 +8,9 @@ import socket
 import subprocess
 import time
 
-from . import __version__
+from . import __version__, paths
+
+SYS = os.environ.get("JSTARX_SYSFS", "/sys")
 
 
 def _read(path, default=""):
@@ -56,8 +58,8 @@ def model():
     m = _read("/proc/device-tree/model").replace("\x00", "")
     if m:
         return m
-    vendor = _read("/sys/class/dmi/id/sys_vendor")
-    product = _read("/sys/class/dmi/id/product_name")
+    vendor = _read(f"{SYS}/class/dmi/id/sys_vendor")
+    product = _read(f"{SYS}/class/dmi/id/product_name")
     return " ".join(x for x in (vendor, product) if x) or "Unknown computer"
 
 
@@ -74,11 +76,12 @@ def meminfo():
             "swap_total": vals.get("SwapTotal", 0), "swap_used": max(0, vals.get("SwapTotal", 0) - vals.get("SwapFree", 0))}
 
 
-APP_NAMES = {"firefox": "Firefox", "WebKitWebProcess": "JStarx pages", "WebKitNetworkProcess": "JStarx pages",
-             "llama-server": "Spark 1", "labwc": "Window manager", "openbox": "Window manager", "foot": "Terminal",
-             "xterm": "Terminal", "Xwayland": "X11 apps",
-             "pipewire": "Sound", "wireplumber": "Sound", "gimp": "GIMP", "vlc": "VLC", "codium": "VSCodium",
-             "thunar": "Files", "starxd": "JStarx system", "starai": "AI Center"}
+APP_NAMES = {"firefox": "Firefox", "WebKitWebProces": "JStarx pages", "WebKitNetworkPr": "JStarx pages", "Web Content": "Firefox pages",
+             "Isolated Web Co": "Firefox pages", "llama-server": "Spark 1", "labwc": "Windows", "openbox": "Windows", "xcompmgr": "Windows",
+             "foot": "Terminal", "xterm": "Terminal", "Xwayland": "The screen", "Xorg": "The screen", "X": "The screen", "Xvfb": "The screen",
+             "pipewire": "Sound", "wireplumber": "Sound", "pulseaudio": "Sound", "gimp": "GIMP", "vlc": "VLC", "codium": "VSCodium",
+             "thunar": "Files", "starxd": "JStarx system", "starai": "AI Center", "NetworkManager": "Wi-Fi", "systemd": "The system",
+             "nix-daemon": "Updates"}
 
 
 def _app_name(pid):
@@ -91,11 +94,15 @@ def _app_name(pid):
             return "JStarx apps"
         if "starx.starcast" in cmd:
             return "Wireless display"
+        if "starxd" in cmd:
+            return "JStarx system"
         if "trainer" in cmd or "starai" in cmd:
             return "AI Center"
         return "Python"
-    for key, name in APP_NAMES.items():
-        if comm.lower().startswith(key.lower()):
+    if comm in APP_NAMES:
+        return APP_NAMES[comm]
+    for key, name in APP_NAMES.items():  # firefox-bin, gimp-2.10, systemd-journal...
+        if len(key) > 2 and comm.lower().startswith(key.lower()):
             return name
     return comm or "?"
 
@@ -118,7 +125,7 @@ def memory_details(top=6):
         target = zram if "zram" in f[0] else swapfile
         target["total"] += size
         target["used"] += used
-    mm = _read("/sys/block/zram0/mm_stat").split()
+    mm = _read(f"{SYS}/block/zram0/mm_stat").split()
     if len(mm) >= 3:
         zram["stored"] = int(mm[0])          # app memory kept in zram
         zram["ram_cost"] = int(mm[2])        # real RAM it takes after compression
@@ -154,14 +161,78 @@ def disk(path="/"):
         return {"total": 0, "free": 0, "used": 0}
 
 
+def home_folders(top=6, seconds=4.0):
+    """The biggest folders in the home folder: [{name, bytes}]. Stops counting after a few seconds (slow cards)."""
+    end, found = time.monotonic() + seconds, []
+
+    def size(path):
+        total, todo = 0, [path]
+        while todo and time.monotonic() < end:
+            try:
+                with os.scandir(todo.pop()) as it:
+                    for e in it:
+                        try:
+                            if e.is_symlink():
+                                continue
+                            if e.is_dir():
+                                todo.append(e.path)
+                            else:
+                                total += e.stat().st_blocks * 512
+                        except OSError:
+                            continue
+            except OSError:
+                continue
+        return total
+
+    try:
+        names = sorted(os.listdir(paths.HOME))
+    except OSError:
+        return []
+    for name in names:
+        full = os.path.join(paths.HOME, name)
+        if name.startswith(".") or os.path.islink(full) or not os.path.isdir(full):
+            continue
+        found.append({"name": name, "bytes": size(full)})
+    return sorted((f for f in found if f["bytes"]), key=lambda f: -f["bytes"])[:top]
+
+
+def zone_countries():
+    """{"Europe/Amsterdam": "NL", ...}: every time zone this computer knows, and the country it is in."""
+    for base in ("/etc/zoneinfo", "/usr/share/zoneinfo"):
+        rows = [line.split("\t") for line in _read(os.path.join(base, "zone.tab")).splitlines() if not line.startswith("#")]
+        if rows:
+            return {cols[2].strip(): cols[0].strip() for cols in rows if len(cols) > 2 and "/" in cols[2]}
+    return {}
+
+
+def time_zones():
+    """{"Europe": ["Amsterdam", ...], ...}: the same zones by part of the world."""
+    res = {}
+    for zone in zone_countries():
+        area, _, city = zone.partition("/")
+        res.setdefault(area, []).append(city)
+    return {area: sorted(cities) for area, cities in sorted(res.items())}
+
+
+def time_zone():
+    """The time zone in use, like "America/New_York" ("UTC" if nobody chose one)."""
+    try:
+        real = os.path.realpath("/etc/localtime")
+    except OSError:
+        real = ""
+    name = real.split("/zoneinfo/", 1)[1] if "/zoneinfo/" in real else _read("/etc/timezone")
+    return name or "UTC"
+
+
 def temps():
+    """Every heat sensor: [{name, c}]. The power chip of a Jetson always says 100 °C, whatever it really is: left out."""
     out = []
-    for zone in sorted(glob.glob("/sys/class/thermal/thermal_zone*")):
-        t = _read(os.path.join(zone, "temp"))
-        if t.lstrip("-").isdigit():
+    for zone in sorted(glob.glob(f"{SYS}/class/thermal/thermal_zone*")):
+        t, name = _read(os.path.join(zone, "temp")), _read(os.path.join(zone, "type"), os.path.basename(zone))
+        if t.lstrip("-").isdigit() and not name.startswith("PMIC"):
             c = int(t) / 1000.0
             if -40 < c < 150:
-                out.append({"name": _read(os.path.join(zone, "type"), os.path.basename(zone)), "c": round(c, 1)})
+                out.append({"name": name, "c": round(c, 1)})
     return out
 
 
@@ -178,32 +249,90 @@ def static_info():
         "cores": os.cpu_count() or 1,
         "memory": meminfo()["total"],
         "disk": disk()["total"],
+        "board": board(),
     }
 
 
+def board():
+    """Which board to draw: "robot" (the carrier board with motor plugs) or "kit" (NVIDIA's developer kit).
+
+    The image for the robot board keeps its boot files in /boot/jstarx-board; JetPack is used on that board too."""
+    forced = os.environ.get("JSTARX_BOARD")
+    if forced in ("robot", "kit"):
+        return forced
+    return "robot" if os.path.isdir("/boot/jstarx-board") or os.path.exists("/etc/nv_tegra_release") else "kit"
+
+
+USB_KINDS = {"01": "Sound", "08": "USB drive", "0e": "Camera", "e0": "Bluetooth", "02": "Serial port", "0a": "Serial port", "07": "Printer"}
+
+
+def _usb_kind(path):
+    """What a USB device is, from the classes of its interfaces ("" when it does not say)."""
+    kinds = []
+    for i in sorted(glob.glob(os.path.join(path, os.path.basename(path) + ":*"))):
+        cls = _read(os.path.join(i, "bInterfaceClass"))
+        if cls == "03":
+            kind = {"01": "Keyboard", "02": "Mouse"}.get(_read(os.path.join(i, "bInterfaceProtocol")), "Controller")
+        else:
+            kind = USB_KINDS.get(cls, "")
+        if kind and kind not in kinds:
+            kinds.append(kind)
+    for first in ("Camera", "USB drive", "Keyboard", "Mouse"):  # a camera with a microphone is a camera
+        if first in kinds:
+            return first
+    return kinds[0] if kinds else ""
+
+
+def plugged_in(sysfs=None):
+    """What is plugged into the board right now: USB things, the network cable, the HDMI screen."""
+    sysfs = sysfs or SYS
+    usb = []
+    for path in sorted(glob.glob(os.path.join(sysfs, "bus/usb/devices/*"))):
+        name = os.path.basename(path)
+        if ":" in name or name.startswith("usb") or _read(os.path.join(path, "bDeviceClass")) == "09":
+            continue  # interfaces, the board's own ports, and hubs (what is in a hub has its own line)
+        usb.append({"name": _read(os.path.join(path, "product")) or "USB device", "kind": _usb_kind(path)})
+    ethernet = "none"
+    for path in glob.glob(os.path.join(sysfs, "class/net/*")):
+        if not os.path.exists(os.path.join(path, "device")) or os.path.isdir(os.path.join(path, "wireless")):
+            continue  # not a real port, or Wi-Fi
+        ethernet = "cable" if _read(os.path.join(path, "carrier")) == "1" else ("empty" if ethernet == "none" else ethernet)
+    states = [_read(p) for p in glob.glob(os.path.join(sysfs, "class/drm/card*-HDMI*/status"))]
+    return {"usb": usb, "ethernet": ethernet, "hdmi": "connected" in states if states else True}
+
+
 class CpuMeter:
-    """CPU use in percent since the previous call (reads /proc/stat, no busy loop)."""
+    """CPU use in percent since the previous call, for the whole chip and for each core (reads /proc/stat)."""
 
     def __init__(self):
         self.prev = self._sample()
+        self.cores = []
 
     @staticmethod
     def _sample():
-        parts = _read("/proc/stat").splitlines()[0].split()[1:] if _read("/proc/stat") else []
-        nums = [int(x) for x in parts]
-        if len(nums) < 4:
-            return (0, 0)
-        idle = nums[3] + (nums[4] if len(nums) > 4 else 0)
-        return (sum(nums), idle)
+        """{"cpu": (total, idle), "cpu0": (total, idle), ...}"""
+        out = {}
+        for line in _read("/proc/stat").splitlines():
+            parts = line.split()
+            if not parts or not parts[0].startswith("cpu"):
+                break
+            nums = [int(x) for x in parts[1:9]]
+            if len(nums) >= 4:
+                out[parts[0]] = (sum(nums), nums[3] + (nums[4] if len(nums) > 4 else 0))
+        return out
 
     def percent(self):
-        cur = self._sample()
-        dt = cur[0] - self.prev[0]
-        di = cur[1] - self.prev[1]
+        cur, prev = self._sample(), self.prev
         self.prev = cur
-        if dt <= 0:
-            return 0.0
-        return round(max(0.0, min(100.0, 100.0 * (dt - di) / dt)), 1)
+
+        def use(name):
+            if name not in prev:  # a core that was just switched on
+                return 0.0
+            dt, di = cur[name][0] - prev[name][0], cur[name][1] - prev[name][1]
+            return round(max(0.0, min(100.0, 100.0 * (dt - di) / dt)), 1) if dt > 0 else 0.0
+
+        self.cores = [use(name) for name in cur if name != "cpu"]
+        return use("cpu") if "cpu" in cur else 0.0
 
 
 _cpu = CpuMeter()
@@ -221,6 +350,7 @@ def stats():
         load = (0, 0, 0)
     return {
         "cpu": _cpu.percent(),
+        "cores": _cpu.cores,
         "memory": meminfo(),
         "disk": disk(),
         "temps": t,
@@ -234,6 +364,28 @@ def stats():
 # ---------------- networking (NetworkManager) ----------------
 def _nm_split(line):
     return [p.replace("\\:", ":") for p in re.split(r"(?<!\\):", line)]
+
+
+def _nmcli_wifi(fields, rescan, timeout=8):
+    """The networks nmcli knows about. Old versions (JetPack) have no --rescan option."""
+    cmd = ["nmcli", "-t", "-f", fields, "device", "wifi", "list"]
+    r = _run(cmd + ["--rescan", rescan], timeout=timeout)
+    if r is not None and r.returncode == 2:  # 2 = "invalid user input"
+        if rescan == "yes":
+            _run(["nmcli", "device", "wifi", "rescan"], timeout=timeout)
+        r = _run(cmd, timeout=timeout)
+    return r
+
+
+def own_address():
+    """This computer's address on the network (None without one). Nothing is sent: connecting a UDP socket only
+    asks the kernel which way it would go."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("192.0.2.1", 9))
+            return s.getsockname()[0]
+        except OSError:
+            return None
 
 
 def net_status():
@@ -250,14 +402,15 @@ def net_status():
         wifi_on = r2.stdout.strip() == "enabled"
     signal = None
     ssid = None
-    r3 = _run(["nmcli", "-t", "-f", "ACTIVE,SSID,SIGNAL", "device", "wifi"])
+    # without "--rescan no" this would make the Wi-Fi card search for networks every time somebody asks
+    r3 = _nmcli_wifi("ACTIVE,SSID,SIGNAL", "no") if wifi_on is not False else None
     if r3 and r3.returncode == 0:
         for line in r3.stdout.splitlines():
             p = _nm_split(line)
             if len(p) >= 3 and p[0] == "yes":
                 ssid, signal = p[1], int(p[2]) if p[2].isdigit() else None
     if not devices:  # no NetworkManager: fall back to kernel state
-        for path in glob.glob("/sys/class/net/*"):
+        for path in glob.glob(f"{SYS}/class/net/*"):
             name = os.path.basename(path)
             if name == "lo":
                 continue
@@ -265,19 +418,26 @@ def net_status():
             state = _read(os.path.join(path, "operstate"))
             devices.append({"device": name, "type": kind, "state": "connected" if state == "up" else state, "connection": ""})
     online = any(d["state"].startswith("connected") for d in devices)
-    return {"devices": devices, "wifi_on": wifi_on, "ssid": ssid, "signal": signal, "online": online}
+    return {"devices": devices, "wifi_on": wifi_on, "ssid": ssid, "signal": signal, "online": online, "address": own_address()}
 
 
 def wifi_list(rescan=False):
-    r = _run(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", "yes" if rescan else "no"], timeout=20)
+    """The networks around, the strongest first. When nobody could look for them, this says why (an empty list would mean that
+    there are none)."""
+    r = _nmcli_wifi("IN-USE,SSID,SIGNAL,SECURITY", "yes" if rescan else "no", timeout=20)
+    if r is None:
+        raise RuntimeError("The network service does not answer. Wait a moment, then look again")
+    if r.returncode != 0:
+        why = (r.stderr or r.stdout).strip().splitlines()
+        raise RuntimeError("The network service is not running" if r.returncode == 8 else why[-1].replace("Error: ", "").rstrip(".") if why else
+                           f"The network service answered with error {r.returncode}")
     nets, seen = [], set()
-    if r and r.returncode == 0:
-        for line in r.stdout.splitlines():
-            p = _nm_split(line)
-            if len(p) >= 4 and p[1] and p[1] not in seen:
-                seen.add(p[1])
-                nets.append({"active": p[0] == "*", "ssid": p[1], "signal": int(p[2]) if p[2].isdigit() else 0,
-                             "secure": bool(p[3] and p[3] != "--")})
+    for line in r.stdout.splitlines():
+        p = _nm_split(line)
+        if len(p) >= 4 and p[1] and p[1] not in seen:
+            seen.add(p[1])
+            nets.append({"active": p[0] == "*", "ssid": p[1], "signal": int(p[2]) if p[2].isdigit() else 0,
+                         "secure": bool(p[3] and p[3] != "--")})
     nets.sort(key=lambda n: (not n["active"], -n["signal"]))
     return nets
 
@@ -306,12 +466,21 @@ def _pactl_volume():
     return int(m.group(1)) if m else None
 
 
+def _wpctl_volume():
+    """{volume, muted} from WirePlumber, or None when it is not the one in charge of the sound."""
+    if not shutil.which("wpctl"):
+        return None
+    r = _run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
+    if not r or r.returncode != 0:
+        return None
+    m = re.search(r"Volume:\s*([0-9.]+)", r.stdout)
+    return {"volume": round(float(m.group(1)) * 100) if m else 0, "muted": "MUTED" in r.stdout}
+
+
 def audio_get():
-    if shutil.which("wpctl"):
-        r = _run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
-        if r and r.returncode == 0:
-            m = re.search(r"Volume:\s*([0-9.]+)", r.stdout)
-            return {"available": True, "volume": round(float(m.group(1)) * 100) if m else 0, "muted": "MUTED" in r.stdout}
+    wp = _wpctl_volume()
+    if wp:
+        return {"available": True, **wp}
     volume = _pactl_volume() if shutil.which("pactl") else None
     if volume is not None:
         r = _run(["pactl", "get-sink-mute", "@DEFAULT_SINK@"])
@@ -320,7 +489,7 @@ def audio_get():
 
 
 def audio_set(volume=None, muted=None):
-    if shutil.which("wpctl"):
+    if _wpctl_volume():
         if volume is not None:
             v = max(0, min(100, int(volume))) / 100.0
             _run(["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", f"{v:.2f}"])
@@ -370,8 +539,13 @@ def _xrandr_set(name, mode=None):
     return bool(r and r.returncode == 0)
 
 
+def _wayland():
+    """The Jetson image also has the Wayland tools installed, but its desktop is X11: they only work on Wayland."""
+    return bool(os.environ.get("WAYLAND_DISPLAY")) and bool(shutil.which("wlr-randr"))
+
+
 def outputs():
-    if not shutil.which("wlr-randr"):
+    if not _wayland():
         return _xrandr_outputs()
     r = _run(["wlr-randr", "--json"])
     if r and r.returncode == 0:
@@ -393,7 +567,7 @@ def outputs():
 
 
 def set_output(name, mode=None, scale=None):
-    if not shutil.which("wlr-randr"):
+    if not _wayland():
         return _xrandr_set(name, mode)
     args = ["wlr-randr", "--output", name]
     if mode:
@@ -405,7 +579,7 @@ def set_output(name, mode=None, scale=None):
 
 
 def backlight_get():
-    for d in glob.glob("/sys/class/backlight/*"):
+    for d in glob.glob(f"{SYS}/class/backlight/*"):
         try:
             cur = int(_read(os.path.join(d, "brightness"), "0"))
             mx = int(_read(os.path.join(d, "max_brightness"), "1")) or 1
@@ -415,5 +589,11 @@ def backlight_get():
     return {"available": False, "level": 100}
 
 
+def display_can():
+    """What can be changed on this desktop: the size of everything, and dimming, need Wayland."""
+    return {"scale": _wayland(), "dim": _wayland() and bool(shutil.which("swayidle"))}
+
+
 def casting_available():
-    return bool(shutil.which("gnome-network-displays"))
+    """Showing the desk on a TV over Wi-Fi. The program for it only gets a picture of a Wayland desktop (the SD card image)."""
+    return bool(os.environ.get("WAYLAND_DISPLAY") and shutil.which("gnome-network-displays"))

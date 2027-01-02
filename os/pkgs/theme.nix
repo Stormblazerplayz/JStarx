@@ -1,7 +1,9 @@
-# JStarx GTK theme (used by Firefox and GTK apps) and labwc window theme.
+# The JStarx look for everything that is not a JStarx page: the themes of GTK programs and window borders (white and
+# night paper, made by tools/make_look.py) and the fonts. The desktop uses the ones in its own layer; these copies are
+# for programs that start before it, or outside of it.
 { runCommand }:
 runCommand "jstarx-theme" { } ''
-  mkdir -p $out/share/themes/JStarx/gtk-3.0 $out/share/themes/JStarx/labwc
-  cp ${../config/gtk.css} $out/share/themes/JStarx/gtk-3.0/gtk.css
-  cp ${../config/themerc} $out/share/themes/JStarx/labwc/themerc
+  mkdir -p $out/share/fonts
+  cp -r ${../../layer/assets/themes} $out/share/themes
+  cp -r ${../../layer/assets/fonts} $out/share/fonts/jstarx
 ''

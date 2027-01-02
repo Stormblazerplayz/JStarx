@@ -1,2 +1,16 @@
-{ "id": "clock", "name": "Star Clock", "version": "1.0.0", "entry": "index.html", "icon": "icon.svg", "category": "Productivity",
-  "description": "World clock, stopwatch and timer." }
+{
+  "id": "clock",
+  "name": "Star Clock",
+  "version": "2.0.0",
+  "needs": "3.0.0",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "category": "Everyday",
+  "description": "Clocks of the world, a stopwatch and a timer.",
+  "about": "See what time it is for somebody far away, count how long your robot takes for a lap, or set a timer for the pizza.",
+  "points": [
+    "Put any city on the wall",
+    "A stopwatch with laps, and the best lap marked",
+    "The timer tells you at the top of the screen, even when this window is hidden"
+  ]
+}

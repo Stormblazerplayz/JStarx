@@ -1,7 +1,7 @@
 """Power profiles for the Jetson (works on any Linux with cpufreq / CPU hotplug).
 
-low:         Low power: 1 CPU core at 40 % speed, slowest memory/GPU clocks (least heat and power)
-saver:       2 CPU cores online, CPU speed capped at 60 %, quiet and cool
+low:         Low power: 1 CPU core, at most 40 % of its speed, slowest memory/GPU clocks (least heat and power)
+saver:       2 CPU cores, at most 60 % of their speed, quiet and cool
 balanced:    all cores, schedutil picks the speed (default)
 performance: all cores at full speed
 extreme:     Extreme: all cores locked at full speed, GPU/memory at full speed, deep sleep states of
@@ -15,8 +15,9 @@ from .common import STATE, read_json, run, status, write_json
 
 STATE_FILE = os.path.join(STATE, "power.json")
 PROFILES = {
-    "low": {"governors": ["powersave", "conservative"], "max_pct": 40, "cpus": 1, "devfreq": "powersave"},
-    "saver": {"governors": ["powersave", "schedutil", "ondemand"], "max_pct": 60, "cpus": 2, "devfreq": "powersave"},
+    # (the governor "powersave" is not used: it holds the slowest speed there is, 102 MHz on a Nano, whatever there is to do)
+    "low": {"governors": ["schedutil", "ondemand", "conservative"], "max_pct": 40, "cpus": 1, "devfreq": "powersave"},
+    "saver": {"governors": ["schedutil", "ondemand", "conservative"], "max_pct": 60, "cpus": 2, "devfreq": "powersave"},
     "balanced": {"governors": ["schedutil", "ondemand", "conservative"], "max_pct": 100, "cpus": None, "devfreq": "simple_ondemand"},
     "performance": {"governors": ["performance", "schedutil"], "max_pct": 100, "cpus": None, "devfreq": "performance"},
     "extreme": {"governors": ["performance"], "max_pct": 100, "cpus": None, "devfreq": "performance",

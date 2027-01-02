@@ -5,16 +5,102 @@
 <title>Settings</title>
 <link rel="stylesheet" href="../../common/theme.css">
 <link rel="stylesheet" href="../app.css">
+<style>
+  /* the drawings (pictures.js) */
+  .pic { display: block; width: 100%; height: auto; overflow: visible; }
+  .pic text { font: 600 20px var(--sans); fill: var(--text); }
+  .pic text.lab { font-size: 16px; font-weight: 500; fill: var(--muted); }
+  .side .facts, .side .chip + .facts { margin-top: 1.5rem; }
+  .side > p { margin-top: 1.2rem; line-height: 1.45; }
+  .side > .btn, .side > .row { margin-top: 1.3rem; }
+
+  /* what somebody looked for: under the name of its page, and marked on the page itself */
+  #nav small { display: block; font-size: .95rem; font-weight: 500; line-height: 1.2; color: var(--muted); }
+  #nav button span { min-width: 0; }
+  .hit { width: -webkit-fit-content; width: fit-content; background: var(--mark); color: var(--on-mark); box-shadow: 0 0 0 .22rem var(--mark); }
+
+  /* the desk, small */
+  .mini { position: relative; border: 2px solid var(--line); box-shadow: 8px 8px 0 var(--shade-in); margin-right: 8px; }
+  .mini canvas { display: block; width: 100%; height: auto; }
+  .mini svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+
+  /* paper and markers to pick from */
+  .samples { display: flex; flex-wrap: wrap; gap: 1rem 1.6rem; }
+  .samples button { width: 9.6rem; padding: .7rem .7rem .5rem; border: 3px solid transparent; font-weight: 600; text-align: center; }
+  .samples button:hover { background: var(--paper-2); }
+  .samples button.on { border-color: var(--line); background: var(--paper-2); }
+  .samples svg { display: block; width: 100%; height: auto; margin-bottom: .3rem; }
+
+  /* one of a few, with a sentence each */
+  .picks { display: grid; gap: .55rem; }
+  .pick { display: flex; gap: 1rem; padding: .65rem 1rem .8rem; border: 2px solid var(--paper-3); }
+  .pick:hover { background: var(--paper-2); }
+  .pick > i { flex: none; width: 1.4rem; height: 1.4rem; margin-top: .1rem; border: 2px solid var(--line); background: var(--field); }
+  .pick b { display: block; font-size: 1.12rem; line-height: 1.3; }
+  .pick.on { border-color: var(--line); }
+  .pick.on > i { background: var(--mark); box-shadow: inset 0 0 0 3px var(--field); }
+
+  /* networks */
+  .net { display: flex; align-items: center; gap: 1rem; min-height: 3.4rem; padding: .3rem 0 .4rem; border-top: 2px solid var(--paper-3); }
+  .net:last-child { border-bottom: 2px solid var(--paper-3); }
+  .net .field { width: 13rem; height: 2.2rem; }
+  .net > .grow > b { display: block; line-height: 1.25; }
+  .headrow { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .6rem; }
+  .headrow h2 { margin: 0; }
+
+  /* meters with a name */
+  .use { display: grid; grid-template-columns: 11rem minmax(0, 1fr) 6.5rem; align-items: center; gap: .2rem 1.1rem; min-height: 2.6rem; }
+  .use .num { text-align: right; font-weight: 600; }
+  :root[data-wide="no"] .use { grid-template-columns: 9rem minmax(0, 1fr) 5.5rem; }
+
+  /* the rail, small */
+  .minirail { position: relative; height: 24rem; overflow: hidden; border: 2px solid var(--line); box-shadow: 8px 8px 0 var(--shade-in); margin-right: 8px; }
+  .minirail canvas { display: block; width: 100%; height: 100%; }
+  .minirail .peg { position: absolute; left: 0; top: 0; bottom: 0; border-right: 2px solid var(--line); background-position: -2px 0; }
+  .minirail .peg img, .minirail .peg i { position: absolute; background: #fbfbf7; border: 2px solid #14181a; padding: 2px; }
+  .minirail .peg i { background: #14181a; display: grid; place-items: center; }
+  .minirail .peg i img { position: static; background: none; border: 0; padding: 0; }
+  .minirail .strip { position: absolute; top: .45rem; left: 58%; transform: translateX(-50%); display: flex; align-items: center; gap: .6rem; height: 2.3rem; padding: 0 1rem .1rem; background: #14181a; color: #fbfbf7; white-space: nowrap; }
+  .minirail .strip img { width: 1.2rem; height: 1.2rem; }
+  .minirail .strip b { font-size: 1.2rem; }
+  .minirail .strip .day { color: #aab3b1; font-weight: 600; }
+  .minirail.away .peg { transform: translateX(-82%); }
+
+  /* your badge */
+  .badge { position: relative; max-width: 22rem; margin-top: 3.2rem; padding: 0 1.3rem 1.3rem; background: var(--paper); border: 2px solid var(--line); box-shadow: 8px 8px 0 var(--shade-in); }
+  .badge > i { position: absolute; left: 50%; top: -3.2rem; width: 2.6rem; height: 3.9rem; margin-left: -1.3rem; background: var(--mark); border: 2px solid var(--line); }
+  .badge > i::after { content: ""; position: absolute; left: 50%; bottom: -.9rem; width: 1.4rem; height: 1rem; margin-left: -.7rem; background: var(--steel); border: 2px solid var(--line); }
+  .badge-top { display: flex; align-items: center; gap: .6rem; margin: 0 -1.3rem; padding: 1.5rem 1.3rem .6rem; background: var(--mark); color: var(--on-mark); border-bottom: 2px solid var(--line); font-weight: 700; font-size: 1.15rem; }
+  .badge-top img { width: 1.9rem; height: 1.9rem; }
+  .badge-name { display: block; margin-top: 1.1rem; font-size: 2.5rem; line-height: 1.05; overflow-wrap: anywhere; }
+  .badge-at { display: block; margin-top: .5rem; color: var(--muted); overflow-wrap: anywhere; }
+
+  /* the repair clipboard */
+  .clipb { position: relative; margin-top: 1rem; padding: 2.2rem 1.1rem 1.1rem; background: var(--peg); border: 2px solid var(--line); box-shadow: 8px 8px 0 var(--shade-in); }
+  .clipb > i { position: absolute; left: 50%; top: -1rem; width: 7.4rem; height: 2.1rem; margin-left: -3.7rem; background: var(--steel); border: 2px solid var(--line); }
+  .clipb > i::after { content: ""; position: absolute; left: 50%; top: .45rem; width: 1rem; height: 1rem; margin-left: -.5rem; border-radius: 50%; background: var(--peg); border: 2px solid var(--line); }
+  .clipb > div { min-height: 17rem; padding: 1.1rem 1.2rem 1.4rem; background: var(--paper); border: 2px solid var(--line); }
+  .clipb ul { margin: .7rem 0 0; padding: 0; list-style: none; }
+  .clipb li { display: flex; gap: .7rem; padding: .35rem 0 .4rem; border-bottom: 2px solid var(--paper-3); line-height: 1.35; }
+  .clipb li .ico { margin-top: .05rem; color: var(--good-text); }
+  .clipb li.no .ico { color: var(--bad-text); }
+  .clipb li .box { flex: none; width: 1rem; height: 1rem; margin: .18rem .15rem 0 .1rem; border: 2px solid var(--line); background: var(--paper); }
+  .clipb li span:last-child { min-width: 0; overflow-wrap: anywhere; }
+  .found { padding: 2rem 0; }
+</style>
 </head>
 <body>
-<div class="layout">
-  <aside class="side">
-    <input class="field search" id="search" placeholder="Search settings" autocomplete="off">
-    <nav class="nav" id="nav"></nav>
+<div class="book">
+  <aside class="index">
+    <input class="field" id="search" placeholder="Find a setting" autocomplete="off" aria-label="Find a setting">
+    <nav id="nav" aria-label="Pages of Settings"></nav>
   </aside>
-  <main class="main" id="main"></main>
+  <main class="pagebox" id="main"></main>
 </div>
 <script src="../../common/starx.js"></script>
+<script src="../../common/pages.js"></script>
+<script src="../../common/art.js"></script>
+<script src="pictures.js"></script>
 <script src="settings.js"></script>
 </body>
 </html>

@@ -1,108 +1,146 @@
-# JStarx boot screen (Plymouth script theme).
-# The logo drops in and bounces, then floats; a glass bar shows boot progress;
-# messages (for example from auto-repair) appear under the bar.
+# JStarx boot screen (Plymouth script theme): your cutting mat, the JStarx label that is put down on it,
+# and a tape measure that is pulled out while the system starts. Where the tape comes out of its case you
+# read the percent. When the computer turns off, the tape rolls back in.
+# Messages (for example from auto-repair) appear on black label tape at the bottom.
+# The pictures are made by tools/make_boot_screen.js for a screen of 1920x1080 and scaled to fit.
 
 W = Window.GetWidth();
 H = Window.GetHeight();
-Window.SetBackgroundTopColor(0.07, 0.01, 0.18);
-Window.SetBackgroundBottomColor(0.20, 0.04, 0.33);
+Window.SetBackgroundTopColor(0.114, 0.345, 0.314);
+Window.SetBackgroundBottomColor(0.114, 0.345, 0.314);
 
-bg = Sprite(Image("background.png").Scale(W, H));
-bg.SetZ(-100);
+s = W / 1920;
+if (H / 1080 < s) s = H / 1080;
+if (s < 0.4) s = 0.4;
 
-size = Math.Int(H * 0.24);
-if (size > 260) size = 260;
-if (size < 96) size = 96;
-logo_image = Image("logo.png").Scale(size, size);
-logo = Sprite(logo_image);
-logo.SetZ(10);
-
-glow_image = Image("glow.png");
-glow = Sprite(glow_image);
-glow.SetZ(5);
-
-title_image = Image.Text("JStarx", 1, 1, 1, 1, "Sans Bold 30");
-title = Sprite(title_image);
-title.SetZ(10);
-title.SetOpacity(0);
-
-track_image = Image("track.png");
-track = Sprite(track_image);
-track.SetX(W / 2 - track_image.GetWidth() / 2);
-track.SetY(H * 0.72);
-track.SetZ(10);
-fill_image = Image("fill.png");
-fill = Sprite(fill_image.Scale(4, fill_image.GetHeight()));
-fill.SetX(W / 2 - track_image.GetWidth() / 2);
-fill.SetY(H * 0.72);
-fill.SetZ(11);
-
-dot_image = Image("dot.png");
-i = 0;
-while (i < 3) {
-  dots[i] = Sprite(dot_image);
-  dots[i].SetZ(10);
-  i = i + 1;
+fun part(name) {
+  img = Image(name);
+  if (s == 1) return img;
+  return img.Scale(Math.Int(img.GetWidth() * s), Math.Int(img.GetHeight() * s));
+}
+fun put(img, x, y, z) {
+  sprite = Sprite(img);
+  sprite.SetPosition(Math.Int(x), Math.Int(y), z);
+  return sprite;
 }
 
+mat_image = Image("background.png");
+if (mat_image.GetWidth() != W || mat_image.GetHeight() != H) mat_image = mat_image.Scale(W, H);
+mat = put(mat_image, 0, 0, -100);
+
+# the label with the star, its small star and the name
+logo_image = part("logo.png");
+spark_image = part("spark.png");
+title_image = part("title.png");
+logo_x = W / 2 - 116 * s;
+logo_y = H * 0.16;
+logo = put(logo_image, logo_x, -300 * s, 10);
+spark = put(spark_image, logo_x + 158 * s, -300 * s, 11);
+title = put(title_image, W / 2 - title_image.GetWidth() / 2, logo_y + 250 * s, 10);
+title.SetOpacity(0);
+
+# the tape measure
+case_image = part("case.png");
+blade_image = part("blade.png");
+hook_image = part("hook.png");
+blade_w = blade_image.GetWidth();
+blade_h = blade_image.GetHeight();
+tape_x = Math.Int(W / 2 - 492 * s);
+tape_y = Math.Int(H * 0.60);
+mouth = Math.Int(tape_x + 160 * s);
+goal = put(part("goal.png"), mouth, tape_y + 92 * s, 9);
+case_sprite = put(case_image, tape_x, tape_y, 30);
+blade = Sprite();
+blade.SetPosition(mouth, Math.Int(tape_y + 92 * s), 20);
+hook = put(hook_image, mouth, tape_y + 92 * s, 21);
+
+# messages
+strip_image = Image("ink.png");
+strip = Sprite();
+strip.SetZ(40);
 message = Sprite();
-message.SetZ(12);
+message.SetZ(41);
 
-global.t = 0;
+down = 0;
+if (Plymouth.GetMode() == "shutdown" || Plymouth.GetMode() == "reboot") down = 1;
 
-fun bounce(x) {
-  n1 = 7.5625;
-  d1 = 2.75;
-  if (x < 1 / d1) return n1 * x * x;
-  if (x < 2 / d1) { x = x - 1.5 / d1; return n1 * x * x + 0.75; }
-  if (x < 2.5 / d1) { x = x - 2.25 / d1; return n1 * x * x + 0.9375; }
-  x = x - 2.625 / d1;
-  return n1 * x * x + 0.984375;
+global.frame = 0;
+global.want = 0;       # how far the tape should be out (0 to 1)
+global.out = 0;        # how far it is out now, in dots
+global.shown = -1;
+if (down) { global.out = blade_w; goal.SetOpacity(0); }
+
+fun pull() {
+  w = Math.Int(global.out);
+  if (w == global.shown) return;
+  global.shown = w;
+  if (w > 0) blade.SetImage(blade_image.Crop(blade_w - w, 0, w, blade_h));
+  blade.SetOpacity(w > 0);
+  hook.SetX(mouth + w - 2);
+}
+
+fun land(x) {   # falls, and bounces a little
+  if (x < 0.55) return (x / 0.55) * (x / 0.55);
+  if (x < 0.85) { x = (x - 0.70) / 0.15; return 0.955 + 0.045 * x * x; }
+  x = (x - 0.925) / 0.075;
+  return 0.988 + 0.012 * x * x;
 }
 
 fun refresh() {
-  global.t = global.t + 0.02;
-  cx = W / 2;
-  cy = H * 0.42;
-  if (global.t < 1.4) {
-    y = cy - H * 0.55 * (1 - bounce(global.t / 1.4));
-  } else {
-    y = cy + Math.Sin((global.t - 1.4) * 2.2) * 7;
+  global.frame++;
+  f = global.frame;
+  if (down) {
+    if (f == 1) { logo.SetY(Math.Int(logo_y)); spark.SetY(Math.Int(logo_y + 16 * s)); title.SetOpacity(1); }
+    speed = blade_w / 60;
+    if (f > 15 && global.out > 0) { global.out -= speed; if (global.out < 0) global.out = 0; }
+    pull();
+    return;
   }
-  logo.SetX(cx - size / 2);
-  logo.SetY(y - size / 2);
-  glow.SetX(cx - glow_image.GetWidth() / 2);
-  glow.SetY(y - glow_image.GetHeight() / 2);
-  glow.SetOpacity(0.55 + 0.35 * Math.Sin(global.t * 1.8));
-  a = (global.t - 1.0) / 0.6;
-  if (a < 0) a = 0;
-  if (a > 1) a = 1;
-  title.SetOpacity(a);
-  title.SetX(cx - title_image.GetWidth() / 2);
-  title.SetY(cy + size / 2 + 18);
-  i = 0;
-  while (i < 3) {
-    p = Math.Sin(global.t * 4.5 - i * 0.9);
-    if (p < 0) p = 0;
-    dots[i].SetX(cx - 30 + i * 24);
-    dots[i].SetY(H * 0.72 + 26 - p * 8);
-    dots[i].SetOpacity(0.25 + 0.75 * p);
-    i = i + 1;
+  if (f <= 45) {
+    y = logo_y - (logo_y + 300 * s) * (1 - land(f / 45));
+    logo.SetY(Math.Int(y));
+    spark.SetY(Math.Int(y + 16 * s));
+  } else if (f <= 60) {
+    title.SetOpacity((f - 45) / 15);
   }
+  if (f % 4 == 0 && f > 60) spark.SetOpacity(0.6 + 0.4 * Math.Sin(f * 0.07));
+  step = (global.want * blade_w - global.out) * 0.08;
+  if (step > 7 * s) step = 7 * s;
+  if (step > 0) global.out += step;
+  pull();
 }
 Plymouth.SetRefreshFunction(refresh);
 
 fun progress_cb(duration, progress) {
-  w = Math.Int(track_image.GetWidth() * progress);
-  if (w < 4) w = 4;
-  fill.SetImage(fill_image.Scale(w, fill_image.GetHeight()));
+  if (progress > global.want) global.want = progress;
+  if (global.want > 1) global.want = 1;
 }
 Plymouth.SetBootProgressFunction(progress_cb);
 
+fun quit_cb() {   # the desktop is ready: this picture stays until it is there
+  if (down) return;
+  global.out = blade_w;
+  pull();
+}
+Plymouth.SetQuitFunction(quit_cb);
+
 fun message_cb(text) {
-  img = Image.Text(text, 1, 0.82, 0.55, 1, "Sans 14");
+  if (text == "") { strip.SetOpacity(0); message.SetOpacity(0); return; }
+  size = Math.Int(20 * s);
+  if (size < 11) size = 11;
+  img = Image.Text(text, 0.984, 0.984, 0.969, 1, "Barlow Semi Condensed, Semi-Bold " + size);
+  w = img.GetWidth() + Math.Int(40 * s);
+  h = img.GetHeight() + Math.Int(16 * s);
+  y = Math.Int(H * 0.84);
+  strip.SetImage(strip_image.Scale(w, h));
+  strip.SetX(Math.Int(W / 2 - w / 2));
+  strip.SetY(y);
+  strip.SetOpacity(1);
   message.SetImage(img);
-  message.SetX(W / 2 - img.GetWidth() / 2);
-  message.SetY(H * 0.72 + 52);
+  message.SetX(Math.Int(W / 2 - img.GetWidth() / 2));
+  message.SetY(y + Math.Int(8 * s));
+  message.SetOpacity(1);
 }
 Plymouth.SetMessageFunction(message_cb);
+fun hide_cb(text) { message_cb(""); }
+Plymouth.SetHideMessageFunction(hide_cb);

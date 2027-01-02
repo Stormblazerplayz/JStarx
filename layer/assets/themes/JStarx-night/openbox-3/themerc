@@ -1,0 +1,121 @@
+! JStarx: windows and programs on night paper (made by tools/make_look.py). A bar of cardboard with room for the island in it.
+! Title bar: 2 x padding.height + the height of the text (15 points, set in rc.xml) = 48 dots.
+! handle = the lip under a small window. The other edges are only 2 dots wide: this one is easy to grab with the mouse.
+border.width: 2
+padding.width: 10
+padding.height: 11
+window.handle.width: 8
+window.client.padding.width: 0
+window.client.padding.height: 0
+window.label.text.justify: left
+
+window.active.border.color: #090c0d
+window.active.title.separator.color: #090c0d
+window.active.title.bg: Flat Solid
+window.active.title.bg.color: #3b372d
+window.active.label.bg: Parentrelative
+window.active.label.text.color: #f4f5ef
+window.active.handle.bg: Flat Solid
+window.active.handle.bg.color: #3b372d
+window.active.grip.bg: Flat Solid
+window.active.grip.bg.color: #3b372d
+window.inactive.border.color: #090c0d
+window.inactive.title.separator.color: #090c0d
+window.inactive.title.bg: Flat Solid
+window.inactive.title.bg.color: #313a3d
+window.inactive.label.bg: Parentrelative
+window.inactive.label.text.color: #aab3b1
+window.inactive.handle.bg: Flat Solid
+window.inactive.handle.bg.color: #313a3d
+window.inactive.grip.bg: Flat Solid
+window.inactive.grip.bg.color: #313a3d
+window.active.button.unpressed.bg: Flat Solid
+window.active.button.unpressed.bg.color: #262d30
+window.active.button.unpressed.image.color: #f4f5ef
+window.active.button.pressed.bg: Flat Solid
+window.active.button.pressed.bg.color: #ffc52e
+window.active.button.pressed.image.color: #14181a
+window.active.button.hover.bg: Flat Solid
+window.active.button.hover.bg.color: #ffc52e
+window.active.button.hover.image.color: #14181a
+window.active.button.disabled.bg: Flat Solid
+window.active.button.disabled.bg.color: #262d30
+window.active.button.disabled.image.color: #76807f
+window.active.button.toggled.unpressed.bg: Flat Solid
+window.active.button.toggled.unpressed.bg.color: #262d30
+window.active.button.toggled.unpressed.image.color: #f4f5ef
+window.active.button.toggled.pressed.bg: Flat Solid
+window.active.button.toggled.pressed.bg.color: #ffc52e
+window.active.button.toggled.pressed.image.color: #14181a
+window.active.button.toggled.hover.bg: Flat Solid
+window.active.button.toggled.hover.bg.color: #ffc52e
+window.active.button.toggled.hover.image.color: #14181a
+window.active.button.close.hover.bg: Flat Solid
+window.active.button.close.hover.bg.color: #d6402b
+window.active.button.close.hover.image.color: #ffffff
+window.active.button.close.pressed.bg: Flat Solid
+window.active.button.close.pressed.bg.color: #d6402b
+window.active.button.close.pressed.image.color: #ffffff
+window.inactive.button.unpressed.bg: Flat Solid
+window.inactive.button.unpressed.bg.color: #262d30
+window.inactive.button.unpressed.image.color: #f4f5ef
+window.inactive.button.pressed.bg: Flat Solid
+window.inactive.button.pressed.bg.color: #ffc52e
+window.inactive.button.pressed.image.color: #14181a
+window.inactive.button.hover.bg: Flat Solid
+window.inactive.button.hover.bg.color: #ffc52e
+window.inactive.button.hover.image.color: #14181a
+window.inactive.button.disabled.bg: Flat Solid
+window.inactive.button.disabled.bg.color: #262d30
+window.inactive.button.disabled.image.color: #76807f
+window.inactive.button.toggled.unpressed.bg: Flat Solid
+window.inactive.button.toggled.unpressed.bg.color: #262d30
+window.inactive.button.toggled.unpressed.image.color: #f4f5ef
+window.inactive.button.toggled.pressed.bg: Flat Solid
+window.inactive.button.toggled.pressed.bg.color: #ffc52e
+window.inactive.button.toggled.pressed.image.color: #14181a
+window.inactive.button.toggled.hover.bg: Flat Solid
+window.inactive.button.toggled.hover.bg.color: #ffc52e
+window.inactive.button.toggled.hover.image.color: #14181a
+window.inactive.button.close.hover.bg: Flat Solid
+window.inactive.button.close.hover.bg.color: #d6402b
+window.inactive.button.close.hover.image.color: #ffffff
+window.inactive.button.close.pressed.bg: Flat Solid
+window.inactive.button.close.pressed.bg.color: #d6402b
+window.inactive.button.close.pressed.image.color: #ffffff
+menu.border.width: 2
+menu.border.color: #090c0d
+menu.overlap.x: 0
+menu.overlap.y: 0
+menu.separator.width: 2
+menu.separator.padding.width: 0
+menu.separator.padding.height: 4
+menu.separator.color: #475255
+menu.title.bg: Flat Solid
+menu.title.bg.color: #090c0d
+menu.title.text.color: #fbfbf7
+menu.title.text.justify: left
+menu.items.bg: Flat Solid
+menu.items.bg.color: #262d30
+menu.items.text.color: #f4f5ef
+menu.items.disabled.text.color: #76807f
+menu.items.active.bg: Flat Solid
+menu.items.active.bg.color: #ffc52e
+menu.items.active.text.color: #14181a
+menu.items.active.disabled.text.color: #76807f
+
+osd.border.width: 2
+osd.border.color: #090c0d
+osd.bg: Flat Solid
+osd.bg.color: #262d30
+osd.label.bg: Parentrelative
+osd.label.text.color: #f4f5ef
+osd.active.label.bg: Flat Solid
+osd.active.label.bg.color: #ffc52e
+osd.active.label.text.color: #14181a
+osd.inactive.label.bg: Parentrelative
+osd.inactive.label.text.color: #f4f5ef
+osd.hilight.bg: Flat Solid
+osd.hilight.bg.color: #ffc52e
+osd.unhilight.bg: Flat Solid
+osd.unhilight.bg.color: #475255

@@ -7,20 +7,24 @@ import grp
 import json
 import os
 import pwd
+import re
 import socket
 import socketserver
 import struct
 import subprocess
 import threading
 import time
+import unicodedata
 
-from . import boot, layers, power, repair, spark, sysupdate, updater
+from . import board, boot, layers, power, repair, spark, sysupdate, updater
 from .common import STATE, log, platform, read_json, run, status, write_json
 
 SOCKET = os.environ.get("STARXD_SOCKET", "/run/starxd.sock")
 UNIX_CHKPWD = os.environ.get("JSTARX_UNIX_CHKPWD", "unix_chkpwd")
 FLAGS = os.path.join(STATE, "flags")
-_update_lock = threading.Lock()
+NAME = os.path.join(STATE, "hostname")            # what this computer is called from the next start
+ETC = os.environ.get("JSTARX_ETC", "/etc")
+BOOT_SCREEN = os.path.join(STATE, "boot-screen")  # the note of os-22/boot-screen.sh, only on the board image
 
 
 def flag(name, on=None):
@@ -33,6 +37,38 @@ def flag(name, on=None):
     elif os.path.exists(path):
         os.remove(path)
     return on
+
+
+def _replace(path, text):
+    """Write a file in one step, so a power cut leaves the old one or the new one."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".new", "w") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(path + ".new", path)
+
+
+def set_name(wish):
+    """Give this computer a name, from its next start on: programs that are open (X11 ones above all) could not draw any
+    more if it changed under them. On the SD card images the system reads the note when it starts (modules/jstarx.nix)."""
+    plain = unicodedata.normalize("NFKD", str(wish)).encode("ascii", "ignore").decode()
+    name = re.sub(r"[^A-Za-z0-9]+", "-", re.sub(r"['`]", "", plain)).strip("-")[:40].strip("-")
+    if not name:
+        raise ValueError("a name needs letters or numbers")
+    if platform() != "nixos":
+        old = ""
+        try:
+            with open(os.path.join(ETC, "hostname")) as f:
+                old = f.readline().strip()
+            with open(os.path.join(ETC, "hosts")) as f:
+                hosts = f.read()
+            _replace(os.path.join(ETC, "hosts"), re.sub(r"(?m)^(127\.0\.1\.1\s+)" + re.escape(old) + r"(?=\s|$)", r"\g<1>" + name, hosts))
+        except OSError as e:
+            log("the list of names stays as it is:", e)
+        _replace(os.path.join(ETC, "hostname"), name + "\n")
+    _replace(NAME, name + "\n")
+    return name
 
 
 def op_system_set(key, value):
@@ -55,11 +91,12 @@ def op_system_set(key, value):
         run(["systemctl", "start" if value else "stop", unit], timeout=30)
         return {"ssh": bool(value)}
     if key == "hostname":
-        name = "".join(c for c in str(value) if c.isalnum() or c == "-")[:40]
-        if not name:
-            raise ValueError("invalid name")
-        run(["hostnamectl", "set-hostname", name], timeout=20)
-        return {"hostname": name}
+        return {"hostname": set_name(value)}
+    if key == "boot_screen":
+        if not os.path.exists(BOOT_SCREEN):
+            raise RuntimeError("this system cannot switch its boot screen")
+        _replace(BOOT_SCREEN, "again\n" if value else "off\n")
+        return {"boot_screen": bool(value)}
     raise ValueError("unknown setting")
 
 
@@ -99,8 +136,6 @@ SWEEP_SHARE = 50       # every 30 s, move 1/50 (2%) of each group's memory that 
 PRESSURE_LIMIT = 0.2   # a group that waited for memory more than 0.2% of the last 10 s is left alone
 MIN_SWAP_FREE = 128 << 20
 DROP_CACHES = os.environ.get("JSTARX_DROP_CACHES", "/proc/sys/vm/drop_caches")
-DROP_EVERY = 60    # without memory.reclaim, the automatic saver drops the page cache at most once a minute
-_last_drop = [0.0]
 
 
 def _meminfo():
@@ -152,17 +187,13 @@ def reclaim(nbytes, cg=None, minimum=16 << 20):
 
 def can_reclaim():
     """True if the kernel can move a group's idle memory to swap (memory.reclaim, Linux 5.19 and newer).
-    JetPack's 4.9 kernel can't, so JStarx falls back to dropping the page cache there."""
+    The Jetson's own 4.9 kernel can't: there it moves memory to swap by itself when it needs room."""
     return any(os.path.exists(os.path.join(cg, "memory.reclaim")) for cg in (CGROUP_USER, CGROUP_SYSTEM))
 
 
-def drop_caches(min_gap=0):
-    """Fallback for kernels without memory.reclaim: give back the files the system keeps in RAM for speed
-    (the page cache). Programs and their data stay where they are. Returns True if it ran."""
-    now = time.time()
-    if now - _last_drop[0] < min_gap:
-        return False
-    _last_drop[0] = now
+def drop_caches():
+    """"Make room" on a kernel without memory.reclaim: give back the files the system keeps in RAM for speed (the page
+    cache). Never done by itself: that memory counts as free already, and the SD card has to read those files again."""
     try:
         os.sync()  # write out changed files first, so that their memory can be given back too
         with open(DROP_CACHES, "w") as f:
@@ -178,9 +209,8 @@ def free_ram(target, gentle=False):
     skipped, and background services (Spark, StarAI jobs) give at most 256 MB per pass, so AI jobs
     that are using their memory keep running fast."""
     if not can_reclaim():
-        # no memory.reclaim in this kernel (JetPack's 4.9): dropping the page cache is the most we can do
-        if _meminfo().get("MemAvailable", 0) < target:
-            drop_caches(min_gap=DROP_EVERY if gentle else 0)
+        if not gentle and _meminfo().get("MemAvailable", 0) < target:
+            drop_caches()
         return
     for cg in (CGROUP_USER, CGROUP_SYSTEM):
         need = target - _meminfo().get("MemAvailable", 0)
@@ -227,7 +257,7 @@ def op_memory_free():
 def op_memory_saver(on=None):
     if on is not None:
         flag("no-memory-saver", not bool(on))
-    return {"on": not flag("no-memory-saver")}
+    return {"on": not flag("no-memory-saver"), "can": can_reclaim()}
 
 
 def memory_saver_loop():
@@ -268,12 +298,21 @@ def op_storage_clean():
     return {"freed": max(0, (after.f_bavail - before.f_bavail) * after.f_frsize)}
 
 
+def op_session_healthy():
+    """The desk has appeared: this version works."""
+    board.mark_ok()
+    return boot.mark_ok("desktop is healthy")
+
+
+def op_repair_run(mode="quick"):
+    """Somebody pressed a button on the Repair page."""
+    rep = {"quick": repair.quick, "deep": repair.deep, "factory": repair.factory}[mode]()
+    return repair.mend() or rep if mode == "quick" and rep["problems"] else rep
+
+
 def op_shell_failed():
     """The session supervisor reports the desktop crashed 3 times."""
     return repair.shell_failed()
-
-
-_sys_lock = threading.Lock()
 
 
 def op_system_update_check():
@@ -286,29 +325,8 @@ def op_system_update_apply():
     """Download and install the whole-system update in the background (it can take a while)."""
     if platform() != "nixos":
         raise RuntimeError("Whole-system updates only work on the JStarx SD card image")
-    if not _sys_lock.acquire(blocking=False):
-        raise RuntimeError("a system update is already running")
-
-    def work():
-        try:
-            sysupdate.apply()
-        except Exception as e:
-            log("system update failed:", e)
-            status("sysupdate", state="error", message=str(e)[:300])
-        finally:
-            _sys_lock.release()
-
-    threading.Thread(target=work, daemon=True).start()
+    sysupdate.start()
     return {"started": True}
-
-
-def op_update_apply():
-    if not _update_lock.acquire(blocking=False):
-        raise RuntimeError("an update is already running")
-    try:
-        return updater.apply()
-    finally:
-        _update_lock.release()
 
 
 OPS = {
@@ -318,11 +336,11 @@ OPS = {
     "fan_set": lambda mode: {"fan": power.fan(mode)},
     "ai247_set": lambda on: power.set_ai247(on),
     "update_check": updater.check,
-    "update_apply": op_update_apply,
+    "update_apply": lambda: updater.apply(),
     "update_rollback": lambda: updater.rollback(),
     "update_config": lambda auto=None, branch=None: updater.set_config(auto, branch),
-    "repair_run": lambda mode="quick": {"quick": repair.quick, "deep": repair.deep, "factory": repair.factory}[mode](),
-    "session_healthy": lambda: boot.mark_ok("desktop is healthy"),
+    "repair_run": op_repair_run,
+    "session_healthy": op_session_healthy,
     "shell_failed": op_shell_failed,
     "storage_clean": op_storage_clean,
     "system_set": op_system_set,
@@ -400,6 +418,8 @@ def main():
     except OSError:
         pass
     threading.Thread(target=memory_saver_loop, daemon=True).start()
+    if board.is_board():
+        threading.Thread(target=board.watch, daemon=True).start()
     srv = Server(SOCKET, Handler)
     try:
         os.chown(SOCKET, 0, grp.getgrnam("jstarx").gr_gid)

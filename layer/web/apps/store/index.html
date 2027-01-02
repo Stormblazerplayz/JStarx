@@ -6,40 +6,71 @@
 <link rel="stylesheet" href="../../common/theme.css">
 <link rel="stylesheet" href="../app.css">
 <style>
-  body { overflow: auto; }
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 26px 30px 50px; }
-  .hero { display: grid; grid-template-columns: 1.2fr 1fr; gap: 24px; align-items: center; padding: 28px; border-radius: 30px; margin-bottom: 22px; }
-  .hero h1 { margin: 0; font-size: 34px; letter-spacing: -.02em; }
-  .hero p { color: var(--text-2); margin: 8px 0 18px; font-size: 16px; }
-  .feat { display: flex; gap: 16px; align-items: center; padding: 18px; border-radius: 22px; background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); }
-  .feat img { width: 84px; height: 84px; }
-  .chips { display: flex; gap: 8px; margin: 6px 0 18px; flex-wrap: wrap; }
-  .chips button { padding: 8px 16px; border-radius: 99px; font-weight: 700; background: rgba(255,255,255,.08); }
-  .chips button.on { background: linear-gradient(135deg, #9D4EDD, #FF8A00); color: #1a0a00; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
-  .app-card { display: flex; gap: 14px; align-items: center; padding: 16px; border-radius: 22px; background: rgba(255,255,255,.055);
-    box-shadow: inset 0 0 0 1px rgba(255,255,255,.09); transition: transform .4s var(--spring), background .2s; }
-  .app-card:hover { transform: translateY(-3px); background: rgba(255,255,255,.08); }
-  .app-card img { width: 64px; height: 64px; flex: none; }
-  .app-card .nm { font-weight: 750; font-size: 16px; }
-  .app-card .ds { font-size: 13px; color: var(--text-2); margin: 2px 0 8px; }
-  .app-card .meta { display: flex; gap: 6px; flex-wrap: wrap; }
-  .app-card .act { margin-left: auto; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; flex: none; }
-  .prog { font-size: 12px; color: var(--o-200); max-width: 160px; text-align: right; }
-  .top { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
-  .top input { flex: 1; max-width: 360px; }
+  /* A shop wall: every app is a pack on a hook. What is in the pack is told on the sheet beside it. */
+  .shop { display: grid; grid-template-columns: minmax(0, 1fr) 29rem; min-height: 0; }
+  .wall { overflow-y: auto; overflow-x: hidden; padding: 2.9rem 2rem 3rem; background-attachment: local; border-right: 2px solid var(--line); }
+  .rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(13.4rem, 1fr)); gap: 2.9rem 1.6rem; align-items: start; }
+
+  .pack { --c: var(--yellow); --on: #14181a; position: relative; display: flex; flex-direction: column; padding-top: 2.15rem; background: var(--c); color: var(--on); border: 2px solid var(--ink); box-shadow: 7px 7px 0 rgba(62, 40, 12, .4); transform-origin: 50% 0; }
+  .pack[data-cat="Drawing"] { --c: #2f6fd6; --on: #fff; }
+  .pack[data-cat="Code and AI"] { --c: #2e383c; --on: #fff; }
+  .pack[data-cat="Fun"] { --c: #d6402b; --on: #fff; }
+  .pack.on { box-shadow: 0 0 0 4px #fbfbf7, 11px 11px 0 2px rgba(62, 40, 12, .4); }
+  .pack .slot { position: absolute; left: 50%; top: .62rem; width: 3.1rem; height: .95rem; margin-left: -1.55rem; background: var(--peg-dark); border: 2px solid var(--ink); border-radius: .5rem; }
+  .pack .hook { position: absolute; left: 50%; top: -1.25rem; width: .6rem; height: 2.45rem; margin-left: -.3rem; background: var(--steel); border: 2px solid var(--ink); border-radius: .3rem; }
+  .pack .hook::before { content: ""; position: absolute; left: 50%; top: -.45rem; width: 1.5rem; height: .7rem; margin-left: -.75rem; background: var(--steel); border: 2px solid var(--ink); }
+  .face { display: block; width: 100%; padding: 0 .75rem .8rem; }
+  .face:focus-visible { outline-offset: -4px; }
+  .bubble { position: relative; display: grid; place-items: center; height: 8.6rem; background: #fdfdfa; border: 2px solid var(--ink); }
+  .bubble img { width: 5.4rem; height: 5.4rem; }
+  .bubble::after { content: ""; position: absolute; left: .45rem; top: .45rem; width: 1.5rem; height: 1.5rem; border-left: 3px solid #d5dad3; border-top: 3px solid #d5dad3; }
+  .face b { display: block; margin-top: .6rem; font-size: 1.32rem; font-weight: 800; line-height: 1.15; }
+  .face .what { display: block; min-height: 2.7em; margin-top: .2rem; font-size: 1rem; line-height: 1.35; }
+  .foot { display: flex; align-items: center; justify-content: space-between; gap: .6rem; min-height: 3.2rem; padding: .45rem .55rem .45rem .8rem; background: var(--paper); color: var(--text); border-top: 2px solid var(--ink); font-weight: 600; }
+  .have { position: absolute; right: -.55rem; top: 1.35rem; z-index: 1; display: flex; align-items: center; gap: .3rem; padding: .12rem .6rem .2rem .45rem; background: var(--green); color: #14181a; border: 2px solid var(--ink); font-weight: 700; transform: rotate(4deg); }
+  .have .ico { width: 1.05rem; height: 1.05rem; }
+  .paper-note { grid-column: 1 / -1; justify-self: start; max-width: 46rem; padding: .8rem 1.1rem .9rem; background: #fbfbf7; color: #14181a; border: 2px solid var(--ink); box-shadow: 5px 5px 0 rgba(62, 40, 12, .4); }
+
+  /* the sheet about one app */
+  .sheet { overflow-y: auto; padding: 2.4rem 2.2rem 2.4rem; background: var(--paper); }
+  .sheet .shutit { display: none; }
+  .sheet h1 { margin-top: 1.1rem; }
+  .sheet .unbox { display: block; width: 100%; max-width: 21rem; height: auto; }
+  .sheet .about { margin: .9rem 0 .8rem; font-size: 1.12rem; line-height: 1.45; }
+  .sheet .facts { margin: 1.3rem 0 1.5rem; }
+  .sheet .work { margin-bottom: 1.2rem; }
+  .sheet .work .meter { margin-bottom: .5rem; }
+  .sheet .wrong { display: flex; gap: .8rem; margin-bottom: 1.2rem; padding: .7rem .9rem .8rem .8rem; background: var(--paper-2); border: 2px solid var(--line); overflow-wrap: anywhere; }
+  .sheet .wrong i { flex: none; display: grid; place-items: center; width: 1.7rem; height: 1.7rem; margin-top: .1rem; background: var(--red); color: #fff; border: 2px solid var(--line); }
+  .sheet .wrong .ico { width: 1.1rem; height: 1.1rem; }
+  .sheet .wrong p { margin: 0; line-height: 1.4; }
+  .sheet .wrong b { display: block; font-size: 1.1rem; }
+  .sheet .set { margin-top: 1.5rem; }
+  .meter.busy > i { width: 28%; animation: along 1.5s steps(14) infinite alternate; }
+  @keyframes along { from { transform: translateX(0); } to { transform: translateX(257%); } }
+  .index .where { padding: .9rem 1.2rem 0 0; }
+  .index .count { margin-left: auto; color: var(--muted); font-weight: 600; }
+  .index hr { margin: .7rem 1.2rem .7rem 0; border-color: var(--paper-3); }
+
+  /* no room for the sheet beside the wall: it comes over it */
+  :root[data-wide="no"] .shop { grid-template-columns: minmax(0, 1fr); }
+  :root[data-wide="no"] .wall { border-right: 0; }
+  :root[data-wide="no"] .sheet { position: fixed; z-index: 40; right: 0; top: 0; bottom: 0; width: 29rem; border-left: 2px solid var(--line); box-shadow: -9px 0 0 rgba(20, 24, 26, .28); }
+  :root[data-wide="no"] .sheet:not(.open) { display: none; }
+  :root[data-wide="no"] .sheet .shutit { display: inline-flex; position: absolute; right: 1rem; top: 1rem; }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <section class="hero glass strong fixed-bg">
-    <div><h1>Star Store</h1><p>Official JStarx apps. Nothing extra comes pre-installed, so add only what you want.</p>
-      <div class="chip accent"></div></div>
-    <div class="feat" id="feat"></div>
-  </section>
-  <div class="top"><input class="field" id="q" placeholder="Search apps"><button class="btn small" id="refresh">Refresh</button><span class="faint" id="note"></span></div>
-  <div class="chips" id="cats"></div>
-  <div class="grid" id="grid"></div>
+<div class="book">
+  <aside class="index">
+    <input class="field" id="search" placeholder="Find an app" aria-label="Find an app">
+    <nav id="nav" aria-label="Shelves"></nav>
+    <div class="where"><p class="muted small" id="note"></p><button class="btn small" id="look" style="margin-top:.6rem"></button></div>
+  </aside>
+  <main class="shop">
+    <div class="wall peg" id="wall"></div>
+    <aside class="sheet" id="sheet" aria-live="polite"></aside>
+  </main>
 </div>
 <script src="../../common/starx.js"></script>
 <script src="store.js"></script>

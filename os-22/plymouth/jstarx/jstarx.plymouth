@@ -1,6 +1,6 @@
 [Plymouth Theme]
 Name=JStarx
-Description=JStarx OS boot screen: bouncing star, glass progress bar
+Description=JStarx OS boot screen: a tape measure on a cutting mat
 ModuleName=script
 
 [script]

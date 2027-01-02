@@ -1,4 +1,4 @@
-/* StarX web runtime: bridge to the Python host, events, spring animations, icons, helpers.
+/* StarX web runtime: bridge to the Python host, events, look, motion, icons, helpers.
    Loaded by every shell surface and JStarx app. */
 (function () {
   'use strict';
@@ -29,52 +29,62 @@
     },
     __resolve(id, ok, payload) {
       const p = pending.get(id); if (!p) return; pending.delete(id);
-      ok ? p.resolve(payload) : p.reject(new Error(payload));
+      ok ? p.resolve(payload) : p.reject(new Error(payload || 'Something went wrong'));   // some errors of Python have no words
     },
-    __event(name, data) { this.emit(name, data); },
+    __event(name, data) {
+      if (name !== 'closing') { this.emit(name, data); return; }
+      // the window is gone already, and the program behind it waits until everything is saved (app.py)
+      Promise.all((listeners.closing || []).map(async f => { try { await f(); } catch (e) { console.error(name, e); } })).then(() => this.send('app.saved'));
+    },
   };
 
   /* ---------------- settings -> look ---------------- */
+  /** Everything is sized in rem, so one number fits the whole desktop to the screen:
+      16px on a 1920x1080 screen, less on a small one, more on a big one (times the chosen text size). */
+  StarX.fit = function () {
+    const scr = StarX.ctx.screen || { width: screen.width, height: screen.height };
+    const fit = Math.max(.78, Math.min(1.7, Math.min(scr.width / 1920, scr.height / 1080) || 1));
+    const size = (StarX.settings.appearance && StarX.settings.appearance.text_size) || 1;
+    StarX.rem = Math.round(16 * fit * size * 10) / 10;
+    document.documentElement.style.fontSize = StarX.rem + 'px';
+    document.documentElement.dataset.wide = innerWidth / StarX.rem > 92 ? 'yes' : 'no';  // room for a second column in an app
+    return StarX.rem;
+  };
   StarX.applySettings = function (s) {
     if (!s) return;
     StarX.settings = s;
     const a = s.appearance || {};
     const root = document.documentElement;
-    root.dataset.glass = a.glass || 'high';
+    root.dataset.paper = a.paper || 'white';
+    root.dataset.marker = a.marker || 'yellow';
     root.dataset.motion = a.motion || 'full';
-    root.dataset.accent = a.accent || 'mix';
     root.dataset.bounce = String(a.bounce == null ? 0.6 : a.bounce);
-    const wp = (StarX.ctx.assets || '') + '/wallpapers/' + (a.wallpaper || 'nebula');
-    root.style.setProperty('--wall', `url("${wp}.jpg")`);
-    root.style.setProperty('--wall-blur', `url("${wp}-blur.jpg")`);
+    root.dataset.swing = s.dock && s.dock.swing === false ? 'off' : 'on';
+    StarX.fit();
     StarX.emit('settings', s);
   };
   StarX.on('settings-changed', s => StarX.applySettings(s));
+  window.addEventListener('resize', () => StarX.fit());
+  /* The screen has another size now: everything gets bigger or smaller, and is laid out again. */
+  StarX.on('screen', d => {
+    Object.assign(StarX.ctx, d);
+    if (d.rail) StarX.emit('rail', d.rail);
+    window.dispatchEvent(new Event('resize'));
+  });
 
-  /* Align the blurred wallpaper inside a glass element with the real wallpaper on screen.
-     ox/oy = where this web view sits on the screen. */
-  StarX.alignGlass = function (el, ox = 0, oy = 0) {
-    const sw = StarX.ctx.screen ? StarX.ctx.screen.width : window.innerWidth;
-    const sh = StarX.ctx.screen ? StarX.ctx.screen.height : window.innerHeight;
-    const r = el.getBoundingClientRect();
-    // wallpaper is "cover"-fitted to the screen: 16:9 source
-    const scale = Math.max(sw / 2560, sh / 1440);
-    const w = 2560 * scale, h = 1440 * scale;
-    const offX = (sw - w) / 2, offY = (sh - h) / 2;
-    el.style.setProperty('--wall-size', `${w}px ${h}px`);
-    el.style.setProperty('--wall-pos', `${offX - (ox + r.left)}px ${offY - (oy + r.top)}px`);
-  };
+  /* Who moves with the Tab key sees where they are, also in the old browser of JetPack. */
+  if (!(window.CSS && CSS.supports && CSS.supports('selector(:focus-visible)'))) {
+    document.addEventListener('keydown', e => { if (e.key === 'Tab') document.documentElement.dataset.keys = 'yes'; }, true);
+    document.addEventListener('pointerdown', () => { delete document.documentElement.dataset.keys; }, true);
+  }
 
-  /** Paint the sharp wallpaper behind an opaque surface that sits at screen offset (ox, oy). */
-  StarX.wallBehind = function (ox = 0, oy = 0) {
-    const sw = StarX.ctx.screen ? StarX.ctx.screen.width : window.innerWidth;
-    const sh = StarX.ctx.screen ? StarX.ctx.screen.height : window.innerHeight;
-    const scale = Math.max(sw / 2560, sh / 1440);
-    const w = 2560 * scale, h = 1440 * scale;
-    document.body.classList.add('wall-behind');
-    document.body.style.setProperty('--wall-size-body', `${w}px ${h}px`);
-    document.body.style.setProperty('--wall-pos-body', `${(sw - w) / 2 - ox}px ${(sh - h) / 2 - oy}px`);
+  /* A slider's coloured part follows its value. */
+  StarX.fillSlider = function (el) {
+    const min = +el.min || 0, max = el.max === '' ? 100 : +el.max;
+    el.style.setProperty('--v', (max > min ? 100 * (el.value - min) / (max - min) : 0) + '%');
   };
+  StarX.fillSliders = (root = document) => root.querySelectorAll('.slider').forEach(StarX.fillSlider);
+  document.addEventListener('input', e => { if (e.target.classList && e.target.classList.contains('slider')) StarX.fillSlider(e.target); });
 
   /* ---------------- spring animations (real bounce physics) ---------------- */
   function springCurve(zeta, w0) {
@@ -97,11 +107,9 @@
     const sy = (from.sy != null || to.sy != null) ? v('sy') : v('scale');
     const f = { transform: `translate(${v('x')}px, ${v('y')}px) scale(${sx}, ${sy}) rotate(${v('rotate')}deg)` };
     if (from.opacity != null || to.opacity != null) f.opacity = Math.max(0, Math.min(1, v('opacity')));
-    if (from.radius != null || to.radius != null) f.borderRadius = `${v('radius')}px`;
-    if (from.blur != null || to.blur != null) f.filter = `blur(${Math.max(0, v('blur'))}px)`;
     return f;
   }
-  /** Animate el from state `from` to `to` ({x,y,scale,sx,sy,rotate,opacity,radius,blur}) with a spring. */
+  /** Animate el from state `from` to `to` ({x,y,scale,sx,sy,rotate,opacity}) with a spring. */
   StarX.spring = function (el, from, to, opts = {}) {
     const root = document.documentElement;
     const motion = root.dataset.motion || 'full';
@@ -126,18 +134,13 @@
   StarX.boing = function (el, amount = 0.12) {
     return StarX.spring(el, { scale: 1 - amount }, { scale: 1 }, { stiffness: 420, keep: false });
   };
-  /** Dock-style launch bounce (jumps a few times). */
-  StarX.launchBounce = function (el, times = 3) {
-    if ((document.documentElement.dataset.motion || 'full') !== 'full') return Promise.resolve();
-    const keys = [];
-    for (let i = 0; i < times; i++) {
-      const h = 16 * Math.pow(0.7, i);
-      keys.push({ transform: 'translateY(0) scale(1,1)', offset: i / times });
-      keys.push({ transform: `translateY(${-h}px) scale(.96,1.05)`, offset: (i + 0.45) / times });
-      keys.push({ transform: 'translateY(0) scale(1.06,.94)', offset: (i + 0.9) / times });
-    }
-    keys.push({ transform: 'translateY(0) scale(1,1)', offset: 1 });
-    return el.animate(keys, { duration: 600 * times, easing: 'ease-in-out' }).finished.catch(() => {});
+  /** A tool swings on its hook. */
+  StarX.swing = function (el, times = 1) {
+    const look = document.documentElement.dataset;
+    if (!el || !el.animate || (look.motion || 'full') !== 'full' || look.swing === 'off') return Promise.resolve();
+    const b = .5 + parseFloat(document.documentElement.dataset.bounce || '.6');
+    const keys = [0, 9, -6, 3.5, -1.5, 0].map(d => ({ transform: `rotate(${(d * b).toFixed(2)}deg)`, transformOrigin: '50% 0' }));
+    return el.animate(keys, { duration: 720, iterations: times, easing: 'ease-in-out' }).finished.catch(() => {});
   };
 
   /* ---------------- icons (24px line icons) ---------------- */
@@ -154,7 +157,7 @@
     bellOff: '<path d="M3 3l18 18"/><path d="M8.5 5.6A6 6 0 0 1 18 11v4M6 11v5l-1.5 2H17"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
     power: '<path d="M12 3v8"/><path d="M6.2 6.8a8 8 0 1 0 11.6 0"/>',
     restart: '<path d="M20 12a8 8 0 1 1-2.5-5.8"/><path d="M20 4v5h-5"/>',
-    lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
+    lock: '<rect x="5" y="10.5" width="14" height="10" rx="1"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
     logout: '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M10 16l-4-4 4-4M6 12h10"/>',
     search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/><circle cx="12" cy="12" r="6.8"/>',
@@ -163,7 +166,6 @@
     bolt: '<path d="M13 2.5L5 13.5h6l-1 8 8-11h-6z"/>',
     leaf: '<path d="M5 19c0-9 5-14 15-15-1 10-6 15-15 15z"/><path d="M5 19l7-7"/>',
     gauge: '<path d="M4.5 17a8.5 8.5 0 1 1 15 0"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.3" fill="currentColor"/>',
-    memory: '<rect x="2.5" y="7" width="19" height="9" rx="1.5"/><path d="M6 10.5v2M9.5 10.5v2M13 10.5v2M16.5 10.5v2M5 16v3M9 16v3M15 16v3M19 16v3"/>',
     chip: '<rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M9.5 2.5v3.5M14.5 2.5v3.5M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5"/>',
     cpu: '<rect x="6" y="6" width="12" height="12" rx="2.5"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9.5 2.5v3.5M14.5 2.5v3.5M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5"/>',
     memory: '<rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 7v10M11 7v10M15 7v10M5 20v-3M19 20v-3"/>',
@@ -183,6 +185,8 @@
     minus: '<path d="M5 12h14"/>',
     close: '<path d="M6 6l12 12M18 6L6 18"/>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    up: '<path d="M12 20V5M6 11l6-6 6 6"/>',
+    down: '<path d="M12 4v15M6 13l6 6 6-6"/>',
     chevronR: '<path d="M9 5l7 7-7 7"/>',
     chevronL: '<path d="M15 5l-7 7 7 7"/>',
     chevronD: '<path d="M5 9l7 7 7-7"/>',
@@ -195,6 +199,10 @@
     island: '<rect x="6" y="3.5" width="12" height="5" rx="2.5"/><rect x="3" y="11" width="18" height="9.5" rx="2.5"/>',
     apps: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><path d="M17 13.5v7M13.5 17h7"/>',
     clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+    stopwatch: '<circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V9.5M9.5 2.8h5M12 2.8V6M18.2 6.6l1.4 1.4"/>',
+    hourglass: '<path d="M6 3.5h12M6 20.5h12M7.5 3.5c0 4.6 3 6 4.5 8.5 1.5-2.5 4.5-3.900 4.5-8.5M7.500 20.5c0-4.600 3-6 4.500-8.500 1.500 2.500 4.500 3.900 4.500 8.500"/>',
+    undo: '<path d="M8.5 5L4 9.500l4.500 4.500"/><path d="M4 9.500h10a5.500 5.500 0 0 1 0 11H9"/>',
+    redo: '<path d="M15.500 5L20 9.500l-4.500 4.500"/><path d="M20 9.500H10a5.500 5.500 0 0 0 0 11h5"/>',
     globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c-2.8 3-2.8 14 0 17M12 3.5c2.8 3 2.8 14 0 17"/>',
     info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><circle cx="12" cy="7.8" r="1" fill="currentColor"/>',
     bag: '<path d="M5.5 8h13l-1 12h-11z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/>',
@@ -211,11 +219,18 @@
     link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7L11.5 6.8"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5"/>',
     keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M9 10h.01M12 10h.01M15 10h.01M18 10h.01M7 14h10"/>',
     box: '<path d="M3.5 7.5L12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5L12 12l8.5-4.5M12 12v9"/>',
+    sliders: '<path d="M4 7h16M4 12h16M4 17h16"/><rect x="7" y="4.8" width="3.4" height="4.4" fill="currentColor"/><rect x="14" y="9.8" width="3.4" height="4.4" fill="currentColor"/><rect x="9" y="14.8" width="3.4" height="4.4" fill="currentColor"/>',
+    pegs: '<circle cx="6" cy="6" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="6" r="1.7" fill="currentColor" stroke="none"/><circle cx="18" cy="6" r="1.7" fill="currentColor" stroke="none"/><circle cx="6" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="6" cy="18" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="18" r="1.7" fill="currentColor" stroke="none"/><circle cx="18" cy="18" r="1.7" fill="currentColor" stroke="none"/>',
+    ruler: '<rect x="2.5" y="8" width="19" height="8"/><path d="M6.5 8v3M10.2 8v4.5M13.8 8v3M17.5 8v4.5"/>',
+    note: '<path d="M4 4h16v11l-5 5H4z"/><path d="M20 15h-5v5M8 9h8M8 13h4"/>',
+    tray: '<rect x="3.5" y="4.5" width="17" height="15"/><path d="M12 4.5v15M3.5 12h17"/>',
+    text: '<path d="M4 19L9.5 5h1L16 19M6 14.5h8"/><path d="M17 19v-8M21 19v-5.5a2.5 2.5 0 0 0-4 0"/>',
+    pin: '<path d="M9 3.5h6l-1 6 3 3.5H7l3-3.5z"/><path d="M12 13v7.5"/>',
     rocket: '<path d="M12 3c3 2.5 4.5 6 4 10.5H8C7.5 9 9 5.5 12 3z"/><circle cx="12" cy="9" r="1.6"/><path d="M8 13.5l-2.5 3.5H9M16 13.5l2.5 3.5H15M10.5 17.5l1.5 3.5 1.5-3.5"/>',
   };
   StarX.icon = function (name, cls = 'ico') {
     const body = P[name] || P.star;
-    return `<span class="${cls}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg></span>`;
+    return `<span class="${cls}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg></span>`;
   };
   StarX.iconNames = Object.keys(P);
 
@@ -245,18 +260,97 @@
   StarX.date = function (date = new Date()) {
     return date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
   };
+  /** "4 minutes ago", for a time in seconds. */
+  StarX.ago = function (when) {
+    const s = Math.max(0, Date.now() / 1000 - (when || 0));
+    const say = (n, word) => `${n} ${word}${n === 1 ? '' : 's'} ago`;
+    if (s < 60) return 'Just now';
+    if (s < 3600) return say(Math.floor(s / 60), 'minute');
+    if (s < 86400) return say(Math.floor(s / 3600), 'hour');
+    if (s < 172800) return 'Yesterday';
+    return say(Math.floor(s / 86400), 'day');
+  };
+  /** Four bars for a Wi-Fi signal in percent. */
+  StarX.bars = function (signal) {
+    const n = signal == null ? 0 : signal > 75 ? 4 : signal > 50 ? 3 : signal > 25 ? 2 : 1;
+    return `<span class="bars">${[1, 2, 3, 4].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>`;
+  };
+  /** The words of a text as search sees them: "Wi-Fi", "WiFi" and "wifi" are the same. */
+  const words = t => String(t || '').toLowerCase().replace(/[-'\u2019]/g, '').split(/[\s,.:;!?()/]+/).filter(Boolean);
+  /** How well a thing fits what somebody typed. Every typed word has to begin a word of its name, or one of the words about it.
+      0: its name begins like this, 1: in the name, 2: somewhere inside of the name, 3: only in the words about it, 9: not at all. */
+  StarX.fits = function (typed, name, about) {
+    const want = words(typed), here = words(name), in_ = list => want.every(w => list.some(x => x.startsWith(w)));
+    if (!want.length) return 9;
+    if (here.join(' ').startsWith(want.join(' '))) return 0;
+    return in_(here) ? 1 : here.join('').includes(want.join('')) ? 2 : in_(here.concat(words(about))) ? 3 : 9;
+  };
+  /** How Spark is doing (the answer of spark.status), in the same words everywhere:
+      id    ready, loading (its model comes), busy (it gets ready), file (the release misses a file), none (no model yet),
+            asleep (somebody stopped it), broken, or never (this system has no engine for it)
+      lamp  the colour of its light;  word: a few words;  text: what that means, or what to do */
+  StarX.sparkNow = function (st = {}) {
+    const say = String(st.message || ''), pct = Math.round(st.progress || 0), is = (id, lamp, word, text = '') => ({ id, lamp, word, text, pct });
+    if (st.engine === 'ok') return is('ready', 'good', 'Ready to talk');
+    if (st.state === 'downloading') return is('loading', 'accent', `Downloading, ${pct}%`, /internet is gone/.test(say) ? say + '.' : 'The tape at the top tells you when it is done.');
+    if (st.state === 'converting') return is('busy', 'accent', 'Getting ready', 'Its model is made ready for the Jetson. This takes some minutes.');
+    if (st.state === 'needs-tokenizer') return is('file', 'warn', 'One file is missing', say);
+    if (st.state === 'needs-conversion') return is('file', 'warn', 'This model does not fit yet', say);
+    if (st.state === 'error') return is('broken', 'bad', 'Something went wrong', say);
+    if (st.state === 'stopped') return is('asleep', 'warn', 'Asleep', 'Spark was stopped, so it leaves the memory to others.');
+    if (st.state === 'unsupported') return is('never', '', 'Not on this system', 'Spark comes with the JStarx card image.');
+    if (st.state === 'none' && !st.model) return is('none', 'warn', 'No model yet', 'It is one file of about 1.2 GB. Once it is here, Spark works without internet.');
+    return is('busy', 'accent', 'Waking up', 'Give it a minute.');   // (also right after a start, when nobody has said anything yet)
+  };
+  /** Why there is no answer: `away` is what came with "spark-done" when the engine is not there. */
+  StarX.sparkAway = function (away) {
+    const now = StarX.sparkNow(Object.assign({}, away, { engine: 'offline' }));
+    return Object.assign(now, { why: now.id === 'file' ? now.text : `${now.word}. ${now.text}` });
+  };
+  /** Spark's text as HTML: paragraphs, lists, headings, **bold**, `code` and blocks of code. Everything else stays plain text. */
+  StarX.rich = function (text) {
+    const inline = s => StarX.esc(s).replace(/`([^`\n]+)`/g, (m, c) => `<code>${c.replace(/\*/g, '&#42;')}</code>`).replace(/\*\*([^*\n]+?)\*\*/g, '<b>$1</b>');
+    const out = []; let list = null, para = [];
+    const flush = () => {
+      if (para.length) out.push(`<p>${para.map(inline).join('<br>')}</p>`);
+      if (list) out.push(`<${list.tag}${list.start > 1 ? ` start="${list.start}"` : ''}>${list.items.map(i => `<li>${inline(i)}</li>`).join('')}</${list.tag}>`);
+      para = []; list = null;
+    };
+    String(text == null ? '' : text).split('```').forEach((part, i) => {
+      if (i % 2) {
+        flush(); const cut = part.indexOf('\n'), code = cut >= 0 && /^[\w+#.-]*\s*$/.test(part.slice(0, cut)) ? part.slice(cut + 1) : part;
+        out.push(`<div class="code"><button type="button" data-copy>Copy</button><pre>${StarX.esc(code.replace(/\s+$/, ''))}</pre></div>`); return;
+      }
+      for (const line of part.split('\n')) {
+        const dot = line.match(/^\s*[-*•]\s+(.*)$/), num = line.match(/^\s*(\d+)[.)]\s+(.*)$/), head = line.match(/^\s*#{1,6}\s+(.*)$/);
+        if (dot || num) { const tag = dot ? 'ul' : 'ol'; if (para.length || (list && list.tag !== tag)) flush(); list = list || { tag, start: num ? +num[1] : 1, items: [] }; list.items.push(dot ? dot[1] : num[2]); }
+        else if (!line.trim()) flush();
+        else if (head) { flush(); out.push(`<h3>${inline(head[1])}</h3>`); }
+        else if (list && /^\s{2,}\S/.test(line)) list.items[list.items.length - 1] += ' ' + line.trim();
+        else { if (list) flush(); para.push(line.trim()); }
+      }
+    });
+    flush(); return out.join('');
+  };
+  /** Put text on the clipboard. */
+  StarX.copy = text => StarX.call('clipboard.copy', { text }).then(() => StarX.toast('Copied'), e => StarX.toast(e.message));
+  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-copy]'); if (b) StarX.copy(b.dataset.copy || b.parentElement.querySelector('pre').textContent); });
+
   StarX.toast = function (text, ms = 2600) {
     let host = document.querySelector('.toast-host');
     if (!host) { host = document.createElement('div'); host.className = 'toast-host'; document.body.appendChild(host); }
     const t = document.createElement('div'); t.className = 'toast'; t.textContent = text; host.appendChild(t);
-    StarX.spring(t, { y: 24, scale: .9, opacity: 0 }, { y: 0, scale: 1, opacity: 1 });
-    setTimeout(() => { StarX.spring(t, { opacity: 1, y: 0 }, { opacity: 0, y: 10 }, { damping: 1 }).then(() => t.remove()); }, ms);
+    StarX.spring(t, { y: 24 }, { y: 0 }, { stiffness: 420 });
+    setTimeout(() => t.remove(), ms + Math.min(4000, text.length * 25));
   };
-  /** Run fn once at the start of every minute (power friendly clocks). */
+  /** Run fn now, and whenever the clock on the wall shows another minute. It looks every five seconds, because the clock of a
+      Jetson can jump: it has no battery and is wrong until the internet is there, and you can pick another time zone. */
   StarX.everyMinute = function (fn) {
-    fn();
-    const schedule = () => setTimeout(() => { fn(); schedule(); }, 60000 - (Date.now() % 60000) + 50);
-    schedule();
+    const wall = () => { const d = new Date(); return `${d.toDateString()} ${d.getHours()}:${d.getMinutes()}`; };
+    const look = () => { const now = wall(); if (now !== shown) { shown = now; fn(); } wait(); };
+    const wait = () => setTimeout(look, Math.min(5000, 60050 - Date.now() % 60000));
+    let shown = wall();
+    fn(); wait();
   };
   /** App icon URL for an app record from the registry. */
   StarX.appIcon = app => (app && app.icon) ? app.icon : (StarX.ctx.web + '/icons/jstarx-mark.svg');
@@ -268,7 +362,17 @@
     r.style.opacity = '0.999';
     requestAnimationFrame(() => requestAnimationFrame(() => { r.style.opacity = ''; }));
   };
-  window.addEventListener('load', () => { [250, 900, 2200].forEach(t => setTimeout(StarX.repaint, t)); });
+  /** Comes true when the letters are there. Every weight is asked for as soon as a page starts: else the first title that is
+      drawn waits for its letters, and with an SD card that is long enough to see a page without names. */
+  StarX.fonts = Promise.race([
+    Promise.all([500, 600, 700, 800].map(w => document.fonts.load(`${w} 16px "Barlow Semi Condensed"`))).catch(() => { }),
+    new Promise(done => setTimeout(done, 2500)),
+  ]);
+  window.addEventListener('load', () => {
+    [250, 900, 2200].forEach(t => setTimeout(StarX.repaint, t));
+    // the window shows the app's picture until this page has drawn itself (app.py)
+    if (StarX.ctx.role === 'app') StarX.fonts.then(() => requestAnimationFrame(() => requestAnimationFrame(() => StarX.send('app.drawn'))));
+  });
   let resizeT = null;
   window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(StarX.repaint, 60); });
 

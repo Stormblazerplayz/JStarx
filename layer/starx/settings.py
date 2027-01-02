@@ -14,19 +14,22 @@ from . import paths
 
 DEFAULTS = {
     "user": {"name": "Storm"},
+    # The old look's options (wallpaper, accent, glass...) are simply not read any more: everybody
+    # starts on the cutting mat, and nothing is reported as "repaired".
     "appearance": {
-        "wallpaper": "nebula",          # nebula | aurora | midnight | sunset
-        "accent": "mix",                # mix | purple | orange
-        "glass": "high",                # high | medium | low | off
+        "mat": "mat",                   # the desk: mat | blueprint | plywood | graph | slate
+        "things": True,                 # tools and parts lying on it
+        "paper": "white",               # cards and windows: white | night
+        "marker": "yellow",             # yellow | blue | red | green
+        "text_size": 1.0,               # 0.9 - 1.15
         "motion": "full",               # full | reduced | off
         "bounce": 0.6,                  # 0.0 - 1.0
-        "icon_size": 64,
     },
-    "dock": {
-        "size": 54,
-        "magnify": True,
+    "dock": {                           # the tool rail on the left
+        "size": 54,                     # a tile, in pixels on a 1920x1080 screen
+        "swing": True,
         "autohide": False,
-        "pinned": ["firefox", "spark", "claude", "store", "settings"],
+        "pinned": ["firefox", "terminal", "spark", "claude", "store", "settings"],
     },
     "island": {"seconds": False, "ai_activity": True, "notifications": True, "dnd": False},
     "launchpad": {"columns": 7},
@@ -39,30 +42,39 @@ DEFAULTS = {
         "fast": False,
         "personality": "You are Spark 1, the friendly built-in assistant of JStarx OS. Keep answers short and clear.",
     },
-    "updates": {"auto": True, "branch": "main", "interval_h": 6},
+    "updates": {"auto": True, "branch": "main"},
     "cast": {"auto": True, "device": "", "fps": 15, "resolution": "1280x720"},
     "welcome_done": False,
 }
 
 CHOICES = {
-    "appearance.wallpaper": ["nebula", "aurora", "midnight", "sunset"],
-    "appearance.accent": ["mix", "purple", "orange"],
-    "appearance.glass": ["high", "medium", "low", "off"],
+    "appearance.mat": ["mat", "blueprint", "plywood", "graph", "slate"],
+    "appearance.paper": ["white", "night"],
+    "appearance.marker": ["yellow", "blue", "red", "green"],
     "appearance.motion": ["full", "reduced", "off"],
     "cast.resolution": ["854x480", "1280x720", "1920x1080"],
 }
 RANGES = {
     "appearance.bounce": (0.0, 1.0),
-    "appearance.icon_size": (40, 96),
+    "appearance.text_size": (0.9, 1.15),
     "dock.size": (36, 80),
     "launchpad.columns": (4, 10),
     "power.screen_off_min": (0, 240),
     "power.dim_min": (0, 240),
     "spark.threads": (1, 16),
     "spark.ctx": (256, 32768),
-    "updates.interval_h": (1, 168),
     "cast.fps": (5, 30),
 }
+
+
+OLD_TOOLS = ["firefox", "spark", "claude", "store", "settings"]  # the dock of JStarx 2
+
+
+def _from_old_look(raw):
+    """Settings that JStarx 2 wrote: somebody who never changed the dock gets the rail with all its tools."""
+    look, dock = raw.get("appearance"), raw.get("dock")
+    if isinstance(look, dict) and isinstance(dock, dict) and "mat" not in look and dock.get("pinned") == OLD_TOOLS:
+        dock["pinned"] = list(DEFAULTS["dock"]["pinned"])
 
 
 def _validate(data, defaults, prefix, fixes):
@@ -120,6 +132,31 @@ def atomic_write_json(path, data):
     os.replace(tmp, path)
 
 
+def read_kept(path):
+    """A file that write_kept() made: the newest copy that can be read, or None."""
+    for copy_of in (path, path + ".bak"):
+        try:
+            with open(copy_of) as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def write_kept(path, data):
+    """Save data and keep the version before it. When a bad spot on the SD card eats the file, the other one is still there."""
+    try:
+        with open(path) as f:
+            json.load(f)  # never keep a broken one
+        if os.path.lexists(path + ".bak.new"):
+            os.remove(path + ".bak.new")
+        os.link(path, path + ".bak.new")
+        os.replace(path + ".bak.new", path + ".bak")
+    except (OSError, ValueError):
+        pass
+    atomic_write_json(path, data)
+
+
 class Settings:
     def __init__(self, path=None):
         self.path = path or paths.SETTINGS_FILE
@@ -144,9 +181,14 @@ class Settings:
                 continue
         if raw is None:
             raw = {}
+        if isinstance(raw, dict):
+            _from_old_look(raw)
         data = _validate(raw, DEFAULTS, "", self.fixes)
         if self.fixes or not os.path.exists(self.path):
-            self._write(data)
+            try:
+                self._write(data)
+            except OSError as e:  # a full card must not keep the desk away
+                print("could not save the settings:", e)
         return data
 
     def _write(self, data):
@@ -200,26 +242,27 @@ DEFAULT_HOME = {
 
 
 def load_home(path=None):
-    """Home screen layout (folders of apps). Repaired if broken."""
+    """The trays on the desk (folders of apps). Repaired if broken."""
     path = path or paths.HOME_FILE
     try:
-        with open(path) as f:
-            data = json.load(f)
-        items = data["items"]
+        items = read_kept(path)["items"]
         assert isinstance(items, list)
         clean = []
         for it in items:
             if it.get("type") == "folder" and isinstance(it.get("apps"), list):
                 clean.append({"type": "folder", "id": str(it.get("id") or f"f{len(clean)}"),
-                              "name": str(it.get("name") or "Folder")[:24],
+                              "name": str(it.get("name") or "Tray")[:24],
                               "apps": [str(a) for a in it["apps"]]})
             elif it.get("type") == "app" and it.get("id"):
                 clean.append({"type": "app", "id": str(it["id"])})
         return {"items": clean}
-    except (OSError, ValueError, KeyError, AssertionError, AttributeError, TypeError):
-        save_home(DEFAULT_HOME, path)
+    except (ValueError, KeyError, AssertionError, AttributeError, TypeError):
+        try:
+            save_home(DEFAULT_HOME, path)
+        except OSError as e:  # a full card
+            print("could not save the trays:", e)
         return copy.deepcopy(DEFAULT_HOME)
 
 
 def save_home(layout, path=None):
-    atomic_write_json(path or paths.HOME_FILE, layout)
+    write_kept(path or paths.HOME_FILE, layout)

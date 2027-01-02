@@ -1,19 +1,21 @@
 """StarAI: run AI jobs 24/7.
 
-Each job is a supervised systemd unit (starai-<id>) running as the 'starai' user with CPU and
-memory limits. The daemon:
-  * restarts jobs after crashes, reboots and power cuts (jobs resume from their checkpoints)
+Each job is a supervised systemd unit (starai-<id>) with CPU and memory limits. The daemon:
+  * restarts jobs after crashes, reboots and power cuts (jobs go on from their checkpoints)
   * freezes jobs when the Jetson is too hot and thaws them when it cools down
   * starts 'night' jobs only between 22:00 and 07:00
   * publishes /run/jstarx/ai.json for the dynamic island and AI Center
+The kits run as the user 'starai'. A program or model of your own runs as you, like in the Terminal: nobody else may
+read your home folder.
 Socket: /run/starai.sock (group jstarx).
 """
 import glob
 import grp
 import json
 import os
+import pwd
 import re
-import shlex
+import shutil
 import socket
 import socketserver
 import struct
@@ -30,16 +32,18 @@ SOCKET = os.environ.get("STARAI_SOCKET", "/run/starai.sock")
 PYTHON = os.environ.get("STARAI_PYTHON", sys.executable)
 TRAINER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "trainer.py")
 USER = os.environ.get("STARAI_USER", "starai")
+SYS = os.environ.get("JSTARX_SYSFS", "/sys")
+STARTED = os.path.join(RUN, "starai-started")  # /run is empty after every start of the computer
 
 TEMPLATES = [
     {"id": "train-tinystar", "name": "Train TinyStar", "kind": "train", "icon": "chip", "fields": ["steps"],
-     "description": "A small language model that learns to write like the stars. Saves progress, resumes after power cuts.",
+     "description": "A small language model that learns to write short texts. Saves its progress and goes on after a power cut.",
      "defaults": {"name": "TinyStar training", "steps": 3000}},
     {"id": "serve-model", "name": "Serve a model 24/7", "kind": "serve", "icon": "sparkle", "fields": ["script"],
      "description": "Keep a .gguf model answering on your network (port 8091). Leave the path empty for Spark 1.",
      "defaults": {"name": "Model server", "command": ""}},
     {"id": "custom", "name": "Your own script", "kind": "script", "icon": "terminal", "fields": ["script"],
-     "description": "Run a Python script or command. Write progress to $STARAI_PROGRESS to see it in the island.",
+     "description": "Runs a Python script or a command, like in the Terminal, but day and night.",
      "defaults": {"name": "My AI job", "command": ""}},
 ]
 
@@ -53,10 +57,17 @@ class Jobs:
         self.temp = None
         self.cpu_prev = None
         self.last_pub = None
+        self.ran, self.clock = set(), time.monotonic()  # who ran when we looked last, and when that was
+        self.before = set()  # jobs from before the last start of the computer, until systemd says what became of them
+        self.kept = (None, 0)  # what the file says, and since when
 
     # ---------------------------------------------------------------- persistence
-    def save(self):
-        write_json(JOBS_FILE, {"jobs": self.jobs})
+    def save(self, now=True):
+        """now=False: a running job alone is no reason to write on the SD card every ten seconds."""
+        key = json.dumps([{k: v for k, v in j.items() if k not in ("runtime", "progress") and (k, j["state"]) != ("message", "running")} for j in self.jobs])
+        if now or key != self.kept[0] or time.monotonic() - self.kept[1] > 300:
+            write_json(JOBS_FILE, {"jobs": self.jobs})
+            self.kept = (key, time.monotonic())
 
     def get(self, jid):
         for j in self.jobs:
@@ -65,29 +76,41 @@ class Jobs:
         raise KeyError("no such job")
 
     # ---------------------------------------------------------------- creating
-    def create(self, spec):
+    def create(self, spec, uid=0):
+        """A new job. uid: who asks for it; a program or model of their own runs as them."""
         tpl = next((t for t in TEMPLATES if t["id"] == spec.get("template")), None)
         if not tpl:
             raise ValueError("unknown template")
-        jid = uuid.uuid4().hex[:8]
+        jid, text, mine, place = uuid.uuid4().hex[:8], str(spec.get("command") or "").strip(), False, None
         workdir = os.path.join(ROOT, "jobs", jid)
-        os.makedirs(workdir, exist_ok=True)
+        home = pwd.getpwuid(uid).pw_dir
+        path = os.path.join(home, text[2:]) if text.startswith("~/") else text
+        # {words} are our own programs: see command()
         if tpl["id"] == "train-tinystar":
             steps = max(100, min(200000, int(spec.get("steps") or 3000)))
-            cmd = [PYTHON, TRAINER, "--steps", str(steps), "--out", workdir]
+            cmd = ["{python}", "{trainer}", "--steps", str(steps), "--out", workdir]
         elif tpl["id"] == "serve-model":
-            model = (spec.get("command") or "").strip() or self._spark_model()
+            model, mine = path or self._spark_model(), bool(path)
             if not model:
                 raise ValueError("No model found. Install Spark 1 first or type the path to a .gguf file.")
-            cmd = ["llama-server", "--model", model, "--host", "0.0.0.0", "--port", "8091", "--threads", "3", "--no-webui"]
+            cmd = ["llama-server", "--model", model, "--host", "0.0.0.0", "--port", "8091", "--threads", "3", "--no-ui", "--cache-ram", "128"]
         else:
-            text = (spec.get("command") or "").strip()
             if not text:
                 raise ValueError("Type the script or command to run")
-            cmd = [PYTHON, text] if text.endswith(".py") and " " not in text else shlex.split(text)
+            mine, place = True, home
+            cmd = ["{bash}", "-lc", text]  # -l: with the apps from the Star Store
+            if path.endswith(".py") and (" " not in path or os.path.exists(path)):
+                path = os.path.join(home, path)
+                place = os.path.dirname(path)
+                cmd = ["{bash}", "-lc", 'exec "$(command -v python3 || echo "$1")" "$0"', path, "{python}"]
+        if mine and path.startswith("/") and path.endswith((".py", ".gguf")) and not os.path.isfile(path):
+            raise ValueError(f"There is no file {path}")
+        again = ("on-failure", "never") if tpl["kind"] == "train" else ("always", "on-failure", "never")  # a training has an end
+        os.makedirs(workdir, exist_ok=True)
         job = {"id": jid, "name": str(spec.get("name") or tpl["name"])[:60], "kind": tpl["kind"], "template": tpl["id"],
-               "cmd": cmd, "dir": workdir, "schedule": spec.get("schedule", "now") if spec.get("schedule") in ("now", "night") else "now",
-               "restart": spec.get("restart") if spec.get("restart") in ("always", "on-failure", "never") else "on-failure",
+               "cmd": cmd, "dir": workdir, "place": place, "uid": uid if mine and uid else None,
+               "schedule": spec.get("schedule", "now") if spec.get("schedule") in ("now", "night") else "now",
+               "restart": spec.get("restart") if spec.get("restart") in again else "on-failure",
                "cpu_quota": max(25, min(400, int(spec.get("cpu_quota") or 300))), "mem_max": spec.get("mem_max", "75%"),
                "state": "queued", "created": time.time(), "runtime": 0, "restarts": 0, "progress": 0, "message": ""}
         with self.lock:
@@ -105,31 +128,67 @@ class Jobs:
     def unit(self, job):
         return f"starai-{job['id']}.service"
 
-    def launch(self, job, resume=False):
+    @staticmethod
+    def command(job):
+        """What to run, put together at every start: an update of the system moves our own programs to another folder.
+        (Jobs from before version 3 have the folder of that time in them.)"""
+        bash = next((p for p in ("/run/current-system/sw/bin/bash", "/bin/bash") if os.path.exists(p)), "bash")
+        ours = {"{python}": PYTHON, "{trainer}": TRAINER, "{bash}": bash}
+        cmd = [ours.get(part, part) for part in job["cmd"]]
+        if re.match(r"/nix/store/[^/]+/bin/python3[.\d]*$", cmd[0]):
+            cmd[0] = PYTHON
+        if len(cmd) > 1 and re.match(r"/nix/store/.+/trainer\.py$", cmd[1]):
+            cmd[1] = TRAINER
+        return cmd
+
+    def launch(self, job):
         props = [f"CPUQuota={job['cpu_quota']}%", f"MemoryMax={job['mem_max']}", "Nice=10", "IOSchedulingClass=idle",
                  f"Restart={'on-failure' if job['restart'] == 'on-failure' else ('always' if job['restart'] == 'always' else 'no')}",
                  "RestartSec=10", "KillSignal=SIGINT", "TimeoutStopSec=30"]
-        args = ["systemd-run", f"--unit={self.unit(job)}", "--collect", f"--uid={USER}", f"--gid={USER}",
-                f"--working-directory={job['dir']}", f"--setenv=STARAI_PROGRESS={job['dir']}/progress.json",
-                f"--setenv=STARAI_CHECKPOINT_DIR={job['dir']}", f"--setenv=STARAI_RESUME={'1' if resume else '0'}",
-                "--setenv=PYTHONUNBUFFERED=1", f"--description=StarAI job {job['name']}"]
+        user, group = (str(job["uid"]), str(pwd.getpwuid(job["uid"]).pw_gid)) if job.get("uid") else (USER, USER)
+        place = job.get("place") if os.path.isdir(job.get("place") or "") else job["dir"]
+        args = ["systemd-run", f"--unit={self.unit(job)}", f"--uid={user}", f"--gid={group}",
+                f"--working-directory={place}", f"--setenv=STARAI_PROGRESS={job['dir']}/progress.json",
+                f"--setenv=STARAI_CHECKPOINT_DIR={job['dir']}", "--setenv=PYTHONUNBUFFERED=1", f"--description=StarAI job {job['name']}"]
         for p in props:
             args += ["-p", p]
-        run(["chown", "-R", f"{USER}:{USER}", job["dir"]], timeout=30)
-        r = run(args + ["--"] + job["cmd"], timeout=30)
+        run(["chown", "-R", f"{user}:{group}", job["dir"]], timeout=30)
+        run(["systemctl", "reset-failed", self.unit(job)], timeout=20)  # systemd keeps a unit that failed, and its name
+        r = run(args + ["--"] + self.command(job), timeout=30)
         if r is None or r.returncode != 0:
             job["state"], job["message"] = "failed", (r.stderr.strip()[:200] if r else "could not start")
             return False
-        job["state"], job["started"], job["message"] = "running", time.time(), ""
+        job["state"], job["message"], job["restarts_base"] = "running", "", job["restarts"]
         return True
 
+    def start_over(self, job):
+        """A finished job runs again from the beginning. (A job that was stopped goes on from its checkpoint.)"""
+        job.update(progress=0, runtime=0, restarts=0, message="")
+        for name in ("progress.json", "tinystar.npz"):
+            try:
+                os.remove(os.path.join(job["dir"], name))
+            except OSError:
+                pass
+
     def unit_state(self, job):
-        r = run(["systemctl", "show", self.unit(job), "-p", "ActiveState,SubState,Result,NRestarts,FreezerState"], timeout=10)
+        r = run(["systemctl", "show", self.unit(job), "-p", "ActiveState,Result,NRestarts"], timeout=10)
         out = {}
         for line in (r.stdout if r else "").splitlines():
             k, _, v = line.partition("=")
             out[k] = v
         return out
+
+    def hold(self, job, u):
+        """Make a job stand still. Freezing needs Linux 5.2; on the Jetson's own 4.9 its programs are stopped one by one."""
+        r = run(["systemctl", "freeze", self.unit(job)], timeout=20)
+        if r is None or r.returncode != 0:
+            run(["systemctl", "kill", "--signal=SIGSTOP", self.unit(job)], timeout=20)
+        job["held"] = u.get("NRestarts")  # after a crash systemd starts it anew, and then it does not stand still any more
+
+    @staticmethod
+    def let_go(unit):
+        run(["systemctl", "thaw", unit], timeout=20)
+        run(["systemctl", "kill", "--signal=SIGCONT", unit], timeout=20)
 
     def action(self, jid, action, value=None):
         if jid == "*" and action == "thermal":
@@ -141,22 +200,28 @@ class Jobs:
             job = self.get(jid)
             unit = self.unit(job)
             if action == "pause":
-                run(["systemctl", "freeze", unit])
+                self.hold(job, self.unit_state(job))
                 job["state"], job["message"], job["user_paused"] = "paused", "Paused by you", True
             elif action == "resume":
-                if job["state"] == "paused":
-                    run(["systemctl", "thaw", unit])
-                    job["state"], job["message"], job["user_paused"] = "running", "", False
+                job["user_paused"] = False
+                if job["state"] == "paused" and self.unit_state(job).get("ActiveState", "inactive") not in ("inactive", "failed"):
+                    self.let_go(unit)
+                    job["state"], job["message"] = "running", ""
                 else:
-                    job["state"], job["user_paused"] = "queued", False
+                    if job["state"] == "finished":
+                        self.start_over(job)
+                    job["state"] = "queued"
             elif action == "stop":
-                run(["systemctl", "thaw", unit])
+                self.let_go(unit)
                 run(["systemctl", "stop", unit], timeout=60)
                 job["state"], job["message"] = "stopped", ""
             elif action == "delete":
-                run(["systemctl", "thaw", unit])
+                self.let_go(unit)
                 run(["systemctl", "stop", unit], timeout=60)
+                run(["systemctl", "reset-failed", unit], timeout=20)
                 self.jobs = [j for j in self.jobs if j["id"] != jid]
+                if os.path.dirname(job["dir"]) == os.path.join(ROOT, "jobs"):
+                    shutil.rmtree(job["dir"], ignore_errors=True)
             else:
                 raise ValueError("unknown action")
             self.save()
@@ -175,10 +240,15 @@ class Jobs:
         return h >= 22 or h < 7
 
     def read_temp(self):
+        """The hottest real sensor. The power chip of a Jetson (PMIC-Die) always says 100 °C: with it no job would ever start."""
         temps = []
-        for z in glob.glob("/sys/class/thermal/thermal_zone*/temp"):
+        for zone in glob.glob(f"{SYS}/class/thermal/thermal_zone*"):
             try:
-                v = int(open(z).read().strip()) / 1000
+                with open(f"{zone}/type") as f:
+                    if f.read().startswith("PMIC"):
+                        continue
+                with open(f"{zone}/temp") as f:
+                    v = int(f.read().strip()) / 1000
                 if 0 < v < 150:
                     temps.append(v)
             except (OSError, ValueError):
@@ -196,52 +266,77 @@ class Jobs:
             return None
         return round(100 * (1 - (idle - prev[1]) / (total - prev[0])), 1)
 
-    def tick(self, boot=False):
+    def look_after(self, job, hot, cool):
+        """One job that was started: does it still run, and may it?"""
+        u = self.unit_state(job)
+        if not u:
+            return  # systemd is too busy to answer: look again later
+        cut_off = job["id"] in self.before
+        self.before.discard(job["id"])
+        if u.get("ActiveState", "inactive") in ("inactive", "failed"):
+            if job["state"] == "paused":  # it stood still when the Jetson went off: it goes on from its last checkpoint
+                if not job.get("user_paused"):
+                    job["state"], job["message"] = "queued", ""
+            elif cut_off and job["restart"] == "never":
+                job["state"], job["message"] = "stopped", "It was cut off when the Jetson went off"
+            elif cut_off:
+                job["state"], job["restarts"] = "queued", job["restarts"] + 1
+            elif u.get("Result", "success") == "success":
+                job["state"], job["message"], job["progress"] = "finished", "", 100
+            else:
+                job["state"], job["message"] = "failed", u["Result"]
+            return
+        job["restarts"] = job.get("restarts_base", 0) + int(u.get("NRestarts") or 0)
+        resting = job["state"] == "paused"
+        if job.get("user_paused"):
+            why = job["message"]
+        elif job["schedule"] == "night" and not self.night():
+            why = "Waiting for night"
+        elif hot or (resting and not cool and job["message"].startswith("Cooling")):
+            why = f"Cooling down, it is {round(self.temp)} °C"
+        else:
+            why = ""
+        if why:
+            if not resting or job.get("held") != u.get("NRestarts"):
+                self.hold(job, u)
+            job["state"], job["message"] = "paused", why
+        elif resting:
+            self.let_go(self.unit(job))
+            job["state"], job["message"] = "running", ""
+
+    def progress(self, job):
+        """How far a job is, if it says so. (Your own program writes that file: it can be anything.)"""
+        path = os.path.join(job["dir"], "progress.json")
+        said = read_json(path) if os.path.isfile(path) else {}
+        if isinstance(said, dict) and isinstance(said.get("progress"), (int, float)):
+            job["progress"] = max(0, min(100, said["progress"]))
+            if said.get("message") and job["state"] == "running":
+                job["message"] = str(said["message"])[:80]
+
+    def tick(self):
         with self.lock:
+            now = time.monotonic()  # (not the clock on the wall: that one jumps when a Jetson hears the time from the internet)
+            passed, self.clock = now - self.clock, now
             self.temp = self.read_temp()
             limit = self.cfg["thermal_limit"]
             hot = self.temp is not None and self.temp >= limit
             cool = self.temp is None or self.temp <= limit - 8
             for job in self.jobs:
-                st = job["state"]
-                if st in ("running", "paused"):
-                    u = self.unit_state(job)
-                    active = u.get("ActiveState", "inactive")
-                    if active in ("inactive", "failed") and st == "running":
-                        if boot and job["restart"] != "never":
-                            self.launch(job, resume=True)  # power cut / reboot: resume from checkpoint
-                            job["restarts"] += 1
-                        else:
-                            job["state"] = "finished" if u.get("Result") == "success" else "failed"
-                            if job["state"] == "finished":
-                                job["progress"] = 100
-                    else:
-                        job["restarts"] = int(u.get("NRestarts") or 0) or job["restarts"]
-                        if st == "running" and hot:
-                            run(["systemctl", "freeze", self.unit(job)])
-                            job["state"], job["message"] = "paused", f"Cooling down ({round(self.temp)}°C)"
-                        elif st == "paused" and cool and not job.get("user_paused"):
-                            run(["systemctl", "thaw", self.unit(job)])
-                            job["state"], job["message"] = "running", ""
-                        if job["schedule"] == "night" and not self.night() and job["state"] == "running":
-                            run(["systemctl", "freeze", self.unit(job)])
-                            job["state"], job["message"] = "paused", "Waiting for night"
-                        elif job["schedule"] == "night" and self.night() and job["state"] == "paused" and job["message"] == "Waiting for night":
-                            run(["systemctl", "thaw", self.unit(job)])
-                            job["state"], job["message"] = "running", ""
+                if job["id"] in self.ran:
+                    job["runtime"] += passed
+                if job["state"] in ("running", "paused"):
+                    self.look_after(job, hot, cool)
                 if job["state"] in ("queued", "waiting"):
                     if job["schedule"] == "night" and not self.night():
                         job["state"] = "waiting"
-                    elif not hot:
-                        self.launch(job, resume=boot)
-                if job["state"] == "running" and job.get("started"):
-                    job["runtime"] = job.get("runtime_base", 0) + (time.time() - job["started"])
-                prog = read_json(os.path.join(job["dir"], "progress.json"))
-                if isinstance(prog.get("progress"), (int, float)):
-                    job["progress"] = max(0, min(100, prog["progress"]))
-                    if prog.get("message") and job["state"] == "running":
-                        job["message"] = str(prog["message"])[:80]
-            self.save()
+                    elif hot:
+                        job["state"], job["message"] = "queued", f"It starts when the Jetson has cooled down, it is {round(self.temp)} °C"
+                    else:
+                        self.launch(job)
+                if job["state"] != "finished":
+                    self.progress(job)
+            self.ran = {job["id"] for job in self.jobs if job["state"] == "running"}
+            self.save(now=False)
             self.publish()
 
     def summary(self):
@@ -265,7 +360,8 @@ class Jobs:
 # ---------------------------------------------------------------- socket API
 class Handler(socketserver.StreamRequestHandler):
     def handle(self):
-        if not allowed(self.request):
+        uid = who(self.request)
+        if uid is None:
             self.wfile.write(b'{"ok": false, "error": "not allowed"}\n')
             return
         try:
@@ -277,7 +373,7 @@ class Handler(socketserver.StreamRequestHandler):
             elif op == "templates":
                 res = TEMPLATES
             elif op == "create":
-                res = J.create(args.get("job") or {})
+                res = J.create(args.get("job") or {}, uid)
             elif op == "action":
                 res = J.action(args.get("id"), args.get("action"), args.get("value"))
             elif op == "log":
@@ -289,22 +385,17 @@ class Handler(socketserver.StreamRequestHandler):
             self.wfile.write((json.dumps({"ok": False, "error": str(e)}) + "\n").encode())
 
 
-def allowed(sock):
-    """Only root and members of the 'jstarx' group may talk to the AI service."""
+def who(sock):
+    """The user at the other end, or None: only root and members of the 'jstarx' group may talk to the AI service."""
     try:
         creds = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
         _pid, uid, gid = struct.unpack("3i", creds)
-    except OSError:
-        return False
-    if uid == 0:
-        return True
-    try:
+        if uid == 0:
+            return uid
         g = grp.getgrnam("jstarx")
-        import pwd
-        name = pwd.getpwuid(uid).pw_name
-        return gid == g.gr_gid or name in g.gr_mem
-    except KeyError:
-        return False
+        return uid if gid == g.gr_gid or pwd.getpwuid(uid).pw_name in g.gr_mem else None
+    except (OSError, KeyError):
+        return None
 
 
 class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
@@ -312,7 +403,9 @@ class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
 
 
 def main():
-    os.makedirs(ROOT, exist_ok=True)
+    for folder in (ROOT, os.path.join(ROOT, "jobs")):  # your own programs must get to the folder of their job, but need no list
+        os.makedirs(folder, exist_ok=True)
+        os.chmod(folder, 0o751)
     jobs = Jobs()
     try:
         os.unlink(SOCKET)
@@ -325,7 +418,11 @@ def main():
     except (KeyError, PermissionError):
         pass
     os.chmod(SOCKET, 0o660)
-    jobs.tick(boot=True)
+    if not os.path.exists(STARTED):
+        jobs.before = {job["id"] for job in jobs.jobs}
+    jobs.tick()
+    os.makedirs(RUN, exist_ok=True)
+    open(STARTED, "w").close()
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     log("StarAI ready with", len(jobs.jobs), "job(s)")
     while True:

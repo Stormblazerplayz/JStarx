@@ -1,16 +1,101 @@
-/* JStarx: Firefox's top bar curves around the Dynamic Island (made by tools/make_firefox_chrome.py). */
-#navigator-toolbox {
-  background:
-    url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%22188%22%20height%3D%2258%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%220%22%20y2%3D%2258%22%20gradientUnits%3D%22userSpaceOnUse%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%232E0D5C%22/%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%231A053D%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath%20d%3D%22M0%200H188.0V40A12%2012%200%200%200%20176.0%2052V37A20%2020%200%200%201%20156.0%2057H32.0A20%2020%200%200%201%2012.0%2037V52A12%2012%200%200%200%200%2040Z%22%20fill%3D%22url%28%23g%29%22/%3E%3Cpath%20d%3D%22M0%2040.5A12%2012%200%200%201%2012.0%2052V37A20%2020%200%200%200%2032.0%2056.5H156.0A20%2020%200%200%200%20176.0%2037V52A12%2012%200%200%201%20188.0%2040.5%22%20fill%3D%22none%22%20stroke%3D%22rgba%28255%2C255%2C255%2C0.14%29%22%20stroke-width%3D%221%22/%3E%3C/svg%3E") top center / 188px 58px no-repeat,
-    linear-gradient(rgba(255,255,255,.14), rgba(255,255,255,.14)) left 40px / 100% 1px no-repeat,
-    linear-gradient(180deg, #2E0D5C 0, #200747 40px) top left / 100% 40px no-repeat,
-    #150530 !important;
-  border-bottom: none !important;
-  color: #F6F0FF !important;
+/* JStarx: Firefox's top bar is cardboard and steps around the Dynamic Island (made by tools/make_look.py). */
+
+:root {
+  --jx-line: #14181a;
+  --jx-bar: #ecd3a0;
+  --jx-bar-2: #dcbf87;
+  --jx-idle: #e3e5dd;
+  --jx-paper: #fbfbf7;
+  --jx-text: #14181a;
+  --jx-field: #ffffff;
+  --jx-left: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2214%22%20height%3D%2218%22%20viewBox%3D%220%200%2014%2018%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20d%3D%22M0%200H14V18H14z%22%20fill%3D%22%23ecd3a0%22/%3E%3Cpath%20d%3D%22M0%20-1L14%2017%22%20fill%3D%22none%22%20stroke%3D%22%2314181a%22%20stroke-width%3D%222%22/%3E%3C/svg%3E");
+  --jx-left-idle: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2214%22%20height%3D%2218%22%20viewBox%3D%220%200%2014%2018%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20d%3D%22M0%200H14V18H14z%22%20fill%3D%22%23e3e5dd%22/%3E%3Cpath%20d%3D%22M0%20-1L14%2017%22%20fill%3D%22none%22%20stroke%3D%22%2314181a%22%20stroke-width%3D%222%22/%3E%3C/svg%3E");
+  --jx-right: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2214%22%20height%3D%2218%22%20viewBox%3D%220%200%2014%2018%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20d%3D%22M0%200H14L0%2018z%22%20fill%3D%22%23ecd3a0%22/%3E%3Cpath%20d%3D%22M14%20-1L0%2017%22%20fill%3D%22none%22%20stroke%3D%22%2314181a%22%20stroke-width%3D%222%22/%3E%3C/svg%3E");
+  --jx-right-idle: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2214%22%20height%3D%2218%22%20viewBox%3D%220%200%2014%2018%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20d%3D%22M0%200H14L0%2018z%22%20fill%3D%22%23e3e5dd%22/%3E%3Cpath%20d%3D%22M14%20-1L0%2017%22%20fill%3D%22none%22%20stroke%3D%22%2314181a%22%20stroke-width%3D%222%22/%3E%3C/svg%3E");
+  /* the scale of the screen, like StarX.fit: 1 on a screen that is 1920 dots wide */
+  --jx-island: clamp(184px, 12.84vw, 401px);
+  --jx-tab: max(58px, 3.16vw);            /* how far the tab reaches down */
+  --jx-half: calc(var(--jx-island) / 2 + 12px);
+  --tab-border-radius: 0px !important; --toolbarbutton-border-radius: 0px !important; --urlbar-icon-border-radius: 0px !important;
+  --arrowpanel-border-radius: 0px !important; --panel-border-radius: 0px !important; --arrowpanel-menuitem-border-radius: 0px !important;
+  --arrowpanel-background: var(--jx-paper) !important; --arrowpanel-color: var(--jx-text) !important; --arrowpanel-border-color: var(--jx-line) !important;
+  --panel-background: var(--jx-paper) !important; --panel-color: var(--jx-text) !important; --panel-border-color: var(--jx-line) !important;
+  --toolbar-bgcolor: var(--jx-paper) !important; --toolbar-color: var(--jx-text) !important; --toolbarbutton-icon-fill: var(--jx-text) !important;
+  --toolbarbutton-hover-background: #ffc52e !important; --toolbarbutton-active-background: #ffc52e !important;
+  --tab-selected-bgcolor: var(--jx-paper) !important; --tab-selected-textcolor: var(--jx-text) !important;
+  --lwt-accent-color: var(--jx-bar) !important; --lwt-text-color: var(--jx-text) !important;
 }
-/* tabs stay on the left of the island, the window buttons on the right */
-#TabsToolbar { min-height: 40px !important; max-height: 40px !important; background: transparent !important; }
-#TabsToolbar .toolbar-items { max-width: calc(50vw - 108px) !important; }
-/* the toolbar with the address bar sits below the curve */
-#nav-bar { margin-top: 18px !important; background: #150530 !important; box-shadow: none !important; border-top: none !important; }
-#PersonalToolbar { background: transparent !important; }
+@media (prefers-color-scheme: dark) {
+  :root {
+    --jx-line: #090c0d;
+    --jx-bar: #3b372d;
+    --jx-bar-2: #2c2921;
+    --jx-idle: #313a3d;
+    --jx-paper: #262d30;
+    --jx-text: #f4f5ef;
+    --jx-field: #1a2022;
+    --jx-left: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2214%22%20height%3D%2218%22%20viewBox%3D%220%200%2014%2018%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20d%3D%22M0%200H14V18H14z%22%20fill%3D%22%233b372d%22/%3E%3Cpath%20d%3D%22M0%20-1L14%2017%22%20fill%3D%22none%22%20stroke%3D%22%23090c0d%22%20stroke-width%3D%222%22/%3E%3C/svg%3E");
+    --jx-left-idle: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2214%22%20height%3D%2218%22%20viewBox%3D%220%200%2014%2018%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20d%3D%22M0%200H14V18H14z%22%20fill%3D%22%23313a3d%22/%3E%3Cpath%20d%3D%22M0%20-1L14%2017%22%20fill%3D%22none%22%20stroke%3D%22%23090c0d%22%20stroke-width%3D%222%22/%3E%3C/svg%3E");
+    --jx-right: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2214%22%20height%3D%2218%22%20viewBox%3D%220%200%2014%2018%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20d%3D%22M0%200H14L0%2018z%22%20fill%3D%22%233b372d%22/%3E%3Cpath%20d%3D%22M14%20-1L0%2017%22%20fill%3D%22none%22%20stroke%3D%22%23090c0d%22%20stroke-width%3D%222%22/%3E%3C/svg%3E");
+    --jx-right-idle: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2214%22%20height%3D%2218%22%20viewBox%3D%220%200%2014%2018%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20d%3D%22M0%200H14L0%2018z%22%20fill%3D%22%23313a3d%22/%3E%3Cpath%20d%3D%22M14%20-1L0%2017%22%20fill%3D%22none%22%20stroke%3D%22%23090c0d%22%20stroke-width%3D%222%22/%3E%3C/svg%3E");
+  }
+}
+
+#navigator-toolbox { background: var(--jx-paper) !important; color: var(--jx-text) !important; border-bottom: 2px solid var(--jx-line) !important; font-family: "Barlow Semi Condensed", sans-serif; }
+#TabsToolbar, #titlebar { background: none !important; }
+#toolbar-menubar { background: var(--jx-bar) !important; color: var(--jx-text) !important; }
+:root:not([inFullscreen]) #TabsToolbar { min-height: 40px !important; max-height: 40px !important; }
+#TabsToolbar { background: linear-gradient(var(--jx-line), var(--jx-line)) left bottom / 100% 2px no-repeat, var(--jx-bar) !important; color: var(--jx-text) !important; }
+#TabsToolbar:-moz-window-inactive { background: linear-gradient(var(--jx-line), var(--jx-line)) left bottom / 100% 2px no-repeat, var(--jx-idle) !important; }
+
+/* a full window: tabs on the left of the island, the buttons of the window on the right, and the tab around it */
+:root[sizemode="maximized"] #navigator-toolbox { position: relative; }
+:root[sizemode="maximized"] #TabsToolbar { display: flex !important; }
+:root[sizemode="maximized"] #TabsToolbar .toolbar-items { flex: 1 1 auto !important; max-width: calc(50vw - var(--jx-half) - 30px) !important; }
+:root[sizemode="maximized"] #TabsToolbar .titlebar-buttonbox-container { margin-inline-start: auto !important; }
+:root[sizemode="maximized"] #nav-bar { margin-top: calc(var(--jx-tab) - 40px + 2px) !important; }
+:root[sizemode="maximized"] #TabsToolbar {
+  background:
+    linear-gradient(var(--jx-bar), var(--jx-bar)) center bottom / calc(2 * var(--jx-half) + 24px) 2px no-repeat,
+    linear-gradient(var(--jx-line), var(--jx-line)) left bottom / 100% 2px no-repeat, var(--jx-bar) !important;
+}
+:root[sizemode="maximized"] #TabsToolbar:-moz-window-inactive {
+  background:
+    linear-gradient(var(--jx-idle), var(--jx-idle)) center bottom / calc(2 * var(--jx-half) + 24px) 2px no-repeat,
+    linear-gradient(var(--jx-line), var(--jx-line)) left bottom / 100% 2px no-repeat, var(--jx-idle) !important;
+}
+:root[sizemode="maximized"] #navigator-toolbox {
+  background:
+    var(--jx-left) calc(50% - var(--jx-half) - 7px) 40px / 14px calc(var(--jx-tab) - 40px) no-repeat,
+    var(--jx-right) calc(50% + var(--jx-half) + 7px) 40px / 14px calc(var(--jx-tab) - 40px) no-repeat,
+    linear-gradient(var(--jx-line), var(--jx-line)) center calc(var(--jx-tab) - 2px) / calc(2 * var(--jx-half)) 2px no-repeat,
+    linear-gradient(var(--jx-bar), var(--jx-bar)) center 40px / calc(2 * var(--jx-half)) calc(var(--jx-tab) - 40px) no-repeat,
+    var(--jx-paper) !important;
+}
+:root[sizemode="maximized"] #navigator-toolbox:-moz-window-inactive {
+  background:
+    var(--jx-left-idle) calc(50% - var(--jx-half) - 7px) 40px / 14px calc(var(--jx-tab) - 40px) no-repeat,
+    var(--jx-right-idle) calc(50% + var(--jx-half) + 7px) 40px / 14px calc(var(--jx-tab) - 40px) no-repeat,
+    linear-gradient(var(--jx-line), var(--jx-line)) center calc(var(--jx-tab) - 2px) / calc(2 * var(--jx-half)) 2px no-repeat,
+    linear-gradient(var(--jx-idle), var(--jx-idle)) center 40px / calc(2 * var(--jx-half)) calc(var(--jx-tab) - 40px) no-repeat,
+    var(--jx-paper) !important;
+}
+
+/* the tabs are sheets in the folder: the open one is white and runs into the page */
+.tabbrowser-tab { min-height: 40px !important; padding-inline: 0 !important; font-weight: 600; }
+.tabbrowser-tab .tab-background { margin-block: 5px 0 !important; border: 2px solid transparent !important; border-bottom: 0 !important; border-radius: 0 !important; box-shadow: none !important; outline: none !important; }
+.tabbrowser-tab:hover .tab-background:not([selected]) { background: var(--jx-bar-2) !important; }
+.tabbrowser-tab .tab-background[selected] { background: var(--jx-paper) !important; border-color: var(--jx-line) !important; }
+.tabbrowser-tab .tab-content { padding-top: 4px !important; }
+.tabbrowser-tab::before, .tabbrowser-tab::after { border: none !important; }
+.tab-close-button, .toolbarbutton-icon, .toolbarbutton-badge-stack { border-radius: 0 !important; }
+
+/* the address, and what opens under it */
+#nav-bar, #PersonalToolbar { background: transparent !important; color: var(--jx-text) !important; border: none !important; box-shadow: none !important; }
+#urlbar-background, #searchbar { background: var(--jx-field) !important; border: 2px solid var(--jx-line) !important; border-radius: 0 !important; box-shadow: none !important; outline: none !important; }
+#urlbar[focused="true"] > #urlbar-background, #urlbar[focused] > #urlbar-background { box-shadow: inset 0 -4px 0 #ffc52e !important; }
+#urlbar, .searchbar-textbox { color: var(--jx-text) !important; }
+#nav-bar toolbarbutton:hover > .toolbarbutton-icon, #nav-bar toolbarbutton:hover > .toolbarbutton-badge-stack { color: #14181a !important; fill: #14181a !important; }
+.urlbarView-row[selected] > .urlbarView-row-inner, .urlbarView-row[selected] .urlbarView-row-inner { background: #ffc52e !important; color: #14181a !important; border-radius: 0 !important; }
+.urlbarView-row, .urlbarView-row-inner { border-radius: 0 !important; }
+panel, menupopup { --panel-shadow: none !important; }

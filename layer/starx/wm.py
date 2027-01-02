@@ -6,9 +6,11 @@ openbox and uses wmctrl (and xdotool to minimize).
 import os
 import shutil
 import subprocess
+import time
 
-# Firefox's window class on X11 is "Navigator"; everywhere else the app is called "firefox"
-X11_CLASS_ALIASES = {"Navigator": "firefox"}
+# On X11 the windows of Firefox are all called "Navigator". The second half of the name tells them apart:
+# "Navigator.firefox" is Firefox itself, "Navigator.claude" is the Claude window that runs in it.
+FIREFOX_WINDOW = "Navigator"
 
 
 def _run(args, timeout=2):
@@ -38,7 +40,7 @@ def _on_wayland():
 
 
 def _is_panel(title):
-    """The shell's own panels (desktop, dock, island, overlay) are named starx-<panel>."""
+    """The shell's own panels (desktop, rail, island, overlay) are named starx-<panel>."""
     return title.startswith("starx-")
 
 
@@ -50,10 +52,11 @@ def _x11_windows():
         if len(parts) < 3:
             continue
         wm_class = parts[2]  # "os.jstarx.settings.JStarxApp": the app id, then the class
-        instance = wm_class.rsplit(".", 1)[0] if "." in wm_class else wm_class
+        instance, _, kind = wm_class.rpartition(".") if "." in wm_class else (wm_class, "", "")
+        app_id = kind.lower() or "firefox" if instance == FIREFOX_WINDOW else instance
         title_part = parts[3].split(None, 1) if len(parts) > 3 else []
         title = title_part[1] if len(title_part) > 1 else ""
-        items.append({"id": parts[0], "app_id": X11_CLASS_ALIASES.get(instance, instance), "title": title})
+        items.append({"id": parts[0], "app_id": app_id, "title": title})
     return items
 
 
@@ -89,6 +92,39 @@ def close(app_id):
         return _ok(["wlrctl", "toplevel", "close", f"app_id:{app_id}"])
     wid = _x11_id(app_id)
     return wid is not None and _ok(["wmctrl", "-i", "-c", wid])
+
+
+def close_all(app_id):
+    """Ask every window of an app to close."""
+    if _on_wayland():
+        close(app_id)  # wlrctl closes all that match
+        return
+    for w in _x11_windows():
+        if w["app_id"] == app_id and not _is_panel(w["title"]):
+            _ok(["wmctrl", "-i", "-c", w["id"]])
+
+
+def _own_programs():
+    """The other JStarx apps that are running: the windows, and those that are still saving after theirs was closed."""
+    found = []
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                if b"starx.app" in f.read().split(b"\0") and os.stat(f"/proc/{pid}").st_uid == os.getuid() and int(pid) != os.getpid():
+                    found.append(pid)
+        except OSError:
+            continue  # it has just ended
+    return found
+
+
+def close_own_apps(mine=None, wait=12):
+    """Before the Jetson goes off: close the JStarx apps, and wait until they have saved everything (that is over at once).
+    `mine`: the app that asks for it. It stays, because it still has to give the command."""
+    for app_id in {w["app_id"] for w in windows() if w["app_id"].startswith("os.jstarx.")} - {f"os.jstarx.{mine}"}:
+        close_all(app_id)
+    end = time.monotonic() + wait
+    while _own_programs() and time.monotonic() < end:
+        time.sleep(.2)
 
 
 def minimize(app_id):

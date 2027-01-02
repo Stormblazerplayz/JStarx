@@ -267,13 +267,8 @@ def main():
     for slug, _name, fn in LOGOS:
         with open(os.path.join(OUT, slug + ".svg"), "w") as f:
             f.write(fn())
-    # Official mark = Nova, plus a background-free star mark for UI use.
-    with open(os.path.join(OUT, "jstarx-logo.svg"), "w") as f:
-        f.write(nova())
-    s = sparkle(256, 256, 236)
-    with open(os.path.join(OUT, "jstarx-mark.svg"), "w") as f:
-        f.write(svg(f'<path d="{s}" fill="url(#gStar)"/><path d="{s}" fill="url(#gSpec)"/>'))
-    print("wrote", len(LOGOS) + 2, "SVG files to", os.path.abspath(OUT))
+    # The official logo (jstarx-logo.svg and jstarx-mark.svg) is drawn by tools/make_icons.py.
+    print("wrote", len(LOGOS), "SVG files to", os.path.abspath(OUT))
 
 
 if __name__ == "__main__":

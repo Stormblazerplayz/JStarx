@@ -2,84 +2,160 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>JStarx Desktop</title>
+<title>JStarx desk</title>
 <link rel="stylesheet" href="../common/theme.css">
 <link rel="stylesheet" href="shell.css">
 <style>
-  #wall { position: fixed; inset: 0; background: var(--wall) center / cover no-repeat; transition: opacity .6s var(--ease); }
-  #home { position: fixed; inset: 64px 48px 118px 48px; display: grid; grid-template-columns: minmax(280px, 340px) 1fr; gap: 48px; }
-  .widgets { display: flex; flex-direction: column; gap: 18px; min-height: 0; }
-  .widget { padding: 20px 22px; border-radius: 26px; }
-  .today .greet { font-size: 16px; font-weight: 600; color: var(--text-2); }
-  .today .big { font-size: 64px; font-weight: 750; letter-spacing: -.035em; line-height: 1.05; margin: 4px 0 2px;
-    background: linear-gradient(180deg, #fff, #E9D6FF); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  .today .date { font-size: 16px; color: var(--text-2); }
-  .spark-w .head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
-  .spark-w .head img { width: 40px; height: 40px; }
-  .spark-w .name { font-weight: 750; font-size: 17px; }
-  .spark-w form { display: flex; gap: 8px; }
-  .spark-w .field { flex: 1; height: 42px; border-radius: 14px; }
-  .sys-w .rings { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  .ring { display: grid; justify-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); font-weight: 600; }
-  .ring svg { width: 70px; height: 70px; transform: rotate(-90deg); }
-  .ring .v { position: relative; margin-top: -54px; height: 38px; font-size: 15px; font-weight: 800; color: var(--text); }
-  .sys-w .ai-line { margin-top: 12px; display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--text-2); }
+  /* Cards lie on the squares of the mat: --u is one square (desktop.js works it out for the screen). */
+  body { background: transparent; }  /* until the mat is drawn: the colour that the window has (shell.py) */
+  body.blank .at { visibility: hidden; }  /* until everything knows its place */
+  #mat { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; }
+  .at { position: absolute; }
 
-  .grid { align-self: center; justify-self: center; display: grid; grid-template-columns: repeat(var(--cols, 4), auto);
-    gap: 34px 44px; --icon: 104px; }
-  .grid .app .label { font-size: 15px; }
+  /* ---------------- my Jetson ---------------- */
+  #jetson { padding: 1.9rem 1.1rem .6rem; }
+  #jetson .board { cursor: pointer; }
+  #plugged { margin: .3rem .2rem .7rem; }
+  #gauges { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 2px solid var(--line); }
+  #gauges button { padding: .5rem .2rem .45rem .7rem; }
+  #gauges button + button { border-left: 2px solid var(--paper-3); }
+  #gauges button:hover { background: var(--mark); color: var(--on-mark); }
+  #gauges button:hover span { color: inherit; }
+  #gauges b { display: block; font-size: 1.85rem; line-height: 1.15; white-space: nowrap; }
+  #gauges span { display: block; color: var(--muted); font-size: 1rem; line-height: 1.25; white-space: nowrap; }
 
-  #folder-layer { position: fixed; inset: 0; z-index: 20; }
-  body { background: #14032E; }
-  #folder-layer .backdrop { position: absolute; inset: 0; background: rgba(14, 2, 34, .45);
-    backdrop-filter: blur(22px) saturate(150%); -webkit-backdrop-filter: blur(22px) saturate(150%); }
-  .fcenter { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
-  .fpanel { width: min(680px, 86vw); border-radius: 36px; padding: 26px 28px 30px; pointer-events: auto; }
-  .fpanel h2 { margin: 0 0 18px; font-size: 26px; font-weight: 750; text-align: center; }
-  .fpanel h2 input { width: 100%; text-align: center; font: inherit; color: inherit; background: rgba(255,255,255,.08);
-    border: 0; border-radius: 12px; padding: 4px 10px; outline: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); }
-  .fgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px 10px; justify-items: center; --icon: 76px; }
-  .fpanel .tools { display: flex; justify-content: center; gap: 10px; margin-top: 20px; }
-  .picker { margin-top: 14px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; max-height: 240px; --icon: 52px; }
-  .picker .app .label { font-size: 11.5px; }
+  /* ---------------- trays: kraft boxes with a place for every tool ---------------- */
+  #trays { overflow: visible; display: grid; align-content: start; }
+  #trays.more { overflow-y: auto; overflow-x: hidden; }
+  #trays::-webkit-scrollbar { width: 0; }
+  .tray { position: relative; background: var(--peg); border: 2px solid var(--line); box-shadow: 7px 7px 0 var(--shade); padding: 1.05rem .5rem .5rem; }
+  .tray > .tape { position: absolute; left: .8rem; top: -1.15rem; max-width: calc(100% - 1.6rem); z-index: 2; }
+  .tray > .tape input { width: 7.5rem; background: none; border: 0; border-bottom: 2px solid var(--yellow); color: inherit; font-weight: 600; padding: 0; outline: none; -webkit-user-select: text; user-select: text; }
+  .tray > .tape button { display: grid; margin-right: -.3rem; }
+  .tray > .tape button:hover { color: var(--yellow); }
+  .slots { height: 100%; display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: calc(50% - .2rem); gap: .4rem; overflow-y: auto; overflow-x: hidden; }
+  /* more than one can see: a thin bar says so */
+  .slots::-webkit-scrollbar, #todo ul::-webkit-scrollbar { width: 13px; }
+  .slots::-webkit-scrollbar-thumb, #todo ul::-webkit-scrollbar-thumb { background: #14181a; background-clip: padding-box; border: 0 solid transparent; border-left-width: 6px; }
+  .slot { position: relative; min-width: 0; }
+  .slot.empty { background: var(--peg-dark); border: 2px solid var(--hole); display: grid; place-items: center; color: var(--ink); }
+  .slot .tool { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1rem; padding: .05rem .1rem;
+    background: var(--paper); color: var(--text); border: 2px solid var(--line); text-align: center; }
+  .slot .tool:hover { background: var(--mark); color: var(--on-mark); }
+  .slot .tool:active .icon { transform: translateY(2px); }
+  .slot .tool:focus-visible { outline-offset: -5px; }  /* inside: the tray would cut it off */
+  .slot .icon img { width: var(--pic); height: var(--pic); }
+  .slot .name { flex: none; max-width: 100%; font-weight: 600; font-size: .95rem; line-height: 1.02; padding-bottom: .12em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .slot .cut { position: absolute; top: 3px; right: 3px; width: 1.5rem; height: 1.5rem; display: grid; place-items: center; background: var(--red); color: #fff; border: 2px solid var(--line); }
+  .slot .cut .ico { width: .85rem; height: .85rem; }
+  .tray.over { outline: 4px solid var(--yellow); }
+  .ghost { position: fixed; z-index: 50; pointer-events: none; transform: rotate(-4deg); }
+  .moving { opacity: .3; }
 
-  #edit-bar { position: fixed; left: 50%; top: 66px; transform: translateX(-50%); z-index: 30; display: flex; align-items: center;
-    gap: 12px; padding: 8px 8px 8px 18px; border-radius: 99px; font-weight: 650; }
-  .dragging { opacity: .35; }
-  .ghost { position: fixed; pointer-events: none; z-index: 60; transform: scale(1.08); filter: drop-shadow(0 16px 24px rgba(0,0,0,.5)); }
-  .drop-target .icon { box-shadow: 0 0 0 3px var(--o-400), 0 14px 30px -12px rgba(8,0,24,.85) !important; }
+  /* ---------------- the desk clock ---------------- */
+  #right { display: flex; flex-direction: column; }
+  #clock { flex: none; background: #2c3538; border: 2px solid var(--ink); box-shadow: 7px 7px 0 var(--shade); color: #fbfbf7; padding: .8rem .8rem .55rem; text-align: center; cursor: pointer; }
+  #clock .flaps { display: grid; grid-template-columns: 1fr 1fr; gap: .55rem; }
+  #clock .flap { position: relative; background: #14181a; font-size: 5.1rem; line-height: 1.16; font-weight: 700; }
+  #clock .flap::after { content: ""; position: absolute; left: 0; right: 0; top: calc(50% - 1px); height: 3px; background: #2c3538; }
+  #clock .flap small { position: absolute; left: .45rem; top: .2rem; font-size: 1rem; line-height: 1.2; color: #b9c0bf; font-weight: 600; }
+  #clock .day { margin-top: .45rem; font-size: 1.2rem; font-weight: 600; }
 
-  @media (max-width: 1100px) { #home { grid-template-columns: 280px 1fr; gap: 28px; inset: 60px 28px 112px 28px; } .grid { --icon: 88px; gap: 26px 30px; } .today .big { font-size: 52px; } }
-  @media (max-height: 760px) { .sys-w { display: none; } }
+  /* ---------------- the to-do note ---------------- */
+  #todo { flex: 0 1 auto; min-height: 9rem; max-height: 23rem; position: relative; display: flex; flex-direction: column; background: #ffc52e; color: #14181a; border: 2px solid var(--ink);
+    box-shadow: 7px 7px 0 var(--shade); transform: rotate(1.1deg); padding: 1rem 1.1rem .7rem; }
+  #todo::before { content: ""; position: absolute; left: 50%; top: -.75rem; width: 5.6rem; height: 1.45rem; margin-left: -2.8rem; background: #f3e3bd; transform: rotate(-3deg); }
+  #todo h2 { display: flex; align-items: baseline; justify-content: space-between; }
+  #todo h2 button { font-size: 1rem; font-weight: 600; border-bottom: 2px solid #14181a; }
+  #todo ul { list-style: none; margin: .3rem 0 0; padding: 0; overflow-y: auto; min-height: 0; }
+  #todo li, #todo form { display: flex; align-items: center; gap: .65rem; }
+  #todo li button { flex: none; width: 1.25rem; height: 1.25rem; border: 2px solid #14181a; background: #fbfbf7; display: grid; place-items: center; }
+  #todo li.done button { background: #14181a; color: #fff; }
+  #todo li .ico { width: .95rem; height: .95rem; }
+  #todo input { flex: 1; min-width: 0; text-overflow: ellipsis; background: none; border: 0; outline: none; font-size: 1.15rem; font-weight: 500; padding: .18rem 0; color: #14181a; -webkit-user-select: text; user-select: text; }
+  #todo li.done input { text-decoration: line-through; color: #6b5613; }
+  #todo form { margin: .1rem 0 1.4rem; }
+  #todo form .ico { width: 1.25rem; height: 1.25rem; }
+  #todo form input::placeholder { color: #6b5613; opacity: 1; }
+
+  /* ---------------- a small screen: the note sticks to the edge, and comes out with a click ---------------- */
+  #tab { position: fixed; right: 0; z-index: 20; width: 2.1rem; height: 5rem; padding: 0; background: #ffc52e; color: #14181a; border: 2px solid var(--ink); border-right: 0; font-weight: 700; }
+  #tab span { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(90deg); white-space: nowrap; }
+  #tab:hover { background: #ffd869; }
+  #right.small { z-index: 25; pointer-events: none; }
+  #right.small #todo { pointer-events: auto; }
+  #right.small #clock, #right.small #spark { display: none; }
+
+  /* ---------------- Spark on its stand ---------------- */
+  #spark { flex: none; margin-top: auto; display: flex; align-items: flex-end; gap: 1.1rem; text-align: left; width: 100%; }
+  #spark img { flex: none; width: 5.6rem; height: 5.6rem; }
+  #spark .say { position: relative; flex: 1; min-width: 0; background: var(--paper); color: var(--text); border: 2px solid var(--line); box-shadow: 7px 7px 0 var(--shade); padding: .55rem .8rem .65rem; margin-bottom: .5rem; }
+  #spark .say::before { content: ""; position: absolute; left: -.72rem; bottom: 1rem; width: 1.2rem; height: 1.2rem; background: inherit; border-left: 2px solid var(--line); border-bottom: 2px solid var(--line); transform: rotate(45deg); }
+  #spark b { display: block; font-size: 1.15rem; line-height: 1.2; }
+  #spark .meter { margin-top: .35rem; }
+  #spark:hover .say { background: var(--mark); color: var(--on-mark); }
+  #spark:hover .muted { color: inherit; }
+
+  /* ---------------- the strips along the bottom ---------------- */
+  .strip { display: flex; align-items: center; background: var(--paper); color: var(--text); border: 2px solid var(--line); box-shadow: 7px 7px 0 var(--shade); }
+  .strip > button { height: 100%; display: flex; align-items: center; gap: .55rem; padding: 0 1rem; font-weight: 600; font-size: 1.08rem; white-space: nowrap; }
+  .strip > button:hover { background: var(--mark); color: var(--on-mark); }
+  .strip > button:hover .muted { color: inherit; }
+  #find { overflow: hidden; }
+  #find > button { width: 100%; font-weight: 500; }
+  #lights { justify-content: space-between; }
+  #lights > button { position: relative; flex: 1; justify-content: center; padding: 0 .5rem; }
+  #lights .flag { display: none; position: absolute; left: 50%; bottom: calc(100% + .7rem); transform: translateX(-50%); padding: .3rem .8rem .4rem; background: var(--tape); color: var(--tape-text); font-size: 1rem; }
+  #lights > button:hover .flag { display: block; }
+  #conn { justify-content: flex-end; }
+  #conn .ssid { max-width: 9rem; }
+  #conn > button:last-child { border-left: 2px solid var(--line); }
+
+  /* ---------------- arranging the trays ---------------- */
+  #arrange { position: fixed; z-index: 30; display: flex; align-items: center; gap: .8rem; height: 3.4rem; padding: 0 .7rem 0 1.2rem; background: var(--tape); color: var(--tape-text); font-weight: 600; font-size: 1.15rem; border: 2px solid var(--paper); }
+  #picker { position: fixed; z-index: 40; width: 25rem; padding: 1.9rem 1rem 1rem; }
+  #picker .list { max-height: 21rem; display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; --pic: 2.7rem; }
+  #picker .slot { height: 5.4rem; }
 </style>
 </head>
-<body>
-<div id="wall"></div>
-<main id="home">
-  <section class="widgets">
-    <div class="glass fixed-bg widget today">
-      <div class="greet" id="greet">Hello</div>
-      <div class="big" id="clock">--:--</div>
-      <div class="date" id="date"></div>
-    </div>
-    <div class="glass fixed-bg widget spark-w">
-      <div class="head"><img id="spark-img" alt=""><div class="grow"><div class="name">Spark 1</div><div class="faint" id="spark-state" style="font-size:13px">Checking…</div></div></div>
-      <form id="spark-form"><input class="field" id="spark-q" placeholder="Ask Spark anything…" autocomplete="off"><button class="btn primary" aria-label="Ask">⏎</button></form>
-    </div>
-    <div class="glass fixed-bg widget sys-w">
-      <div class="panel-title">This Jetson</div>
-      <div class="rings" id="rings"></div>
-      <div class="ai-line" id="ai-line"></div>
-    </div>
-  </section>
-  <section class="grid" id="grid"></section>
-</main>
-<div id="folder-layer" class="hidden"><div class="backdrop"></div><div class="fcenter"></div></div>
-<div id="edit-bar" class="glass strong fixed-bg hidden">Editing home screen
-  <button class="btn small" id="new-folder">New folder</button>
-  <button class="btn small primary" id="edit-done">Done</button>
-</div>
+<body class="blank">
+<canvas id="mat"></canvas>
+
+<section id="jetson" class="card at" aria-label="My Jetson">
+  <span class="tape">My Jetson</span>
+  <div id="board"></div>
+  <p id="plugged" class="muted clip"></p>
+  <div id="gauges" class="num">
+    <button data-go="settings/power" data-part="part-cpu"><span>Processor</span><b id="v-cpu">0%</b><span id="s-cpu"></span></button>
+    <button data-go="settings/memory" data-part="part-mem"><span>Memory</span><b id="v-mem">–</b><span id="s-mem"></span></button>
+    <button data-go="settings/power" data-part="part-heat"><span>Heat</span><b id="v-heat">–</b><span id="s-heat"></span></button>
+    <button data-go="settings/storage" data-part="part-disk"><span>Storage</span><b id="v-disk">–</b><span id="s-disk"></span></button>
+  </div>
+</section>
+
+<section id="trays" class="at" aria-label="Trays"></section>
+
+<section id="right" class="at">
+  <button id="clock" data-go="settings/you" aria-label="Clock">
+    <div class="flaps num"><div class="flap" id="hh">--</div><div class="flap" id="mm">--</div></div>
+    <div class="day" id="day"></div>
+  </button>
+  <div id="todo">
+    <h2>To do <button id="clear" hidden>Clear done</button></h2>
+    <ul id="items"></ul>
+    <form id="add"><span id="plus"></span><input id="new" placeholder="Add something" maxlength="80" autocomplete="off"></form>
+  </div>
+  <button id="spark"><img alt=""><div class="say"><b id="spark-says"></b><span class="muted small" id="spark-more"></span></div></button>
+</section>
+
+<button id="tab" hidden><span>To do</span></button>
+
+<div id="find" class="strip at"><button id="find-go"><span id="find-ico"></span><span class="muted clip">Find an app or ask Spark</span></button></div>
+<div id="lights" class="strip at"></div>
+<div id="conn" class="strip at"></div>
+
 <script src="../common/starx.js"></script>
+<script src="../common/art.js"></script>
 <script src="common.js"></script>
 <script src="desktop.js"></script>
 </body>

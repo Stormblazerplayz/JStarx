@@ -80,11 +80,11 @@ def main():
 
     def save(step):
         tmp = ckpt + ".tmp.npz"
-        np.savez(tmp, step=step, **params, **{"m_" + k: m[k] for k in params}, **{"v_" + k: v[k] for k in params})
+        np.savez(tmp, step=step, loss=loss_avg, **params, **{"m_" + k: m[k] for k in params}, **{"v_" + k: v[k] for k in params})
         os.replace(tmp, ckpt)
 
     B = 64
-    loss_avg = None
+    loss_avg = float(z["loss"]) if step0 and "loss" in z else None
     for step in range(step0, a.steps):
         ix = rng.integers(0, len(data) - CTX - 1, B)
         X = np.stack([data[i:i + CTX] for i in ix])
@@ -114,7 +114,7 @@ def main():
             v[k] = .999 * v[k] + .001 * g[k] ** 2
             params[k] -= a.lr * (m[k] / (1 - .9 ** t)) / (np.sqrt(v[k] / (1 - .999 ** t)) + 1e-8)
         if step % 25 == 0 or step == a.steps - 1:
-            save_progress(progress_file, 100 * (step + 1) / a.steps, f"step {step + 1}/{a.steps} · loss {loss_avg:.2f}")
+            save_progress(progress_file, 100 * (step + 1) / a.steps, f"step {step + 1} of {a.steps}, loss {loss_avg:.2f}")
         if step % 100 == 0:
             save(step + 1)
             print(f"step {step + 1:6d}  loss {loss_avg:.3f}", flush=True)
@@ -122,7 +122,8 @@ def main():
             save(step + 1)
             print("stopping safely, checkpoint saved", flush=True)
             return
-    save(a.steps)
+    if step0 < a.steps:  # else it had finished before, and only writes something new
+        save(a.steps)
 
     # write something new
     ctx = list(data[:CTX])
@@ -139,7 +140,7 @@ def main():
     with open(os.path.join(a.out, "sample.txt"), "w") as f:
         f.write(sample + "\n")
     print("TinyStar wrote:\n" + sample, flush=True)
-    save_progress(progress_file, 100, f"done · loss {loss_avg:.2f}")
+    save_progress(progress_file, 100, "done" if loss_avg is None else f"done, loss {loss_avg:.2f}")
 
 
 if __name__ == "__main__":

@@ -1,12 +1,13 @@
 # Builds the JStarx SD card image for the Jetson's built-in NVIDIA 4.9 kernel (NixOS 22.05, see default-22.nix),
 # and publishes it as a release "board-<number>" that boards install as a system update (see sysupdate.py).
-# Runs on pushes to the 22.05 branch that change its files, and when started by hand.
+# Runs on pushes to main and to the branch it was made on, when they change its files. Started by hand it only makes the
+# image: boards install the release with the highest number, so nothing else may publish one.
 name: Build JStarx OS image (22.05)
 
 on:
   workflow_dispatch:
   push:
-    branches: [claude/keen-edison-q2yclm]
+    branches: [main, claude/keen-edison-q2yclm]
     paths: ["default-22.nix", "os-22/**", "layer/**", "tests/**", ".github/workflows/build-image-2205.yml"]
 
 permissions:
@@ -37,7 +38,25 @@ jobs:
 
       - name: Run the JStarx tests
         run: |
-          nix-shell -E 'with import (import ./os/nixpkgs.nix) {}; mkShell { packages = [ busybox (python3.withPackages (ps: [ ps.pytest ps.numpy ])) ]; }' --run 'python -m pytest -q tests'
+          # busybox comes last in PATH: one of its small commands is no stand-in for the real one
+          nix-shell -E 'with import (import ./os/nixpkgs.nix) {}; mkShell { packages = [ (python3.withPackages (ps: [ ps.pytest ps.numpy ])) ]; shellHook = "export PATH=$PATH:${busybox}/bin"; }' --run 'python -m pytest -q tests'
+
+      # The desk itself, with the board's own versions of X11, openbox and WebKit: it is started, used and made to crash.
+      # A busy runner can be too slow for a click, so what goes wrong has to go wrong twice.
+      - name: Try the desk on a screen that is not there
+        run: |
+          nix-shell default-22.nix -A deskShell --run 'JSTARX_NEEDS_DESK=1 python3 -m pytest -q tests/test_desktop_x11.py'
+          nix-shell default-22.nix -A deskShell --run 'python3 tools/test-desk-x11.py desk || { mv desk desk-1; python3 tools/test-desk-x11.py desk; }'
+
+      - name: Save the pictures of the desk
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desk-pictures
+          path: |
+            desk/
+            desk-1/
+          if-no-files-found: ignore
 
       - name: Build the SD card image (NixOS 22.05, NVIDIA 4.9 kernel on the board)
         run: nix-build default-22.nix -A sdImage -o result-sd
@@ -87,6 +106,7 @@ jobs:
           ls -lh update
 
       - name: Publish the system update
+        if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: board-${{ github.run_number }}

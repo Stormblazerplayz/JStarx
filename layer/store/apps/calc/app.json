@@ -1,2 +1,16 @@
-{ "id": "calc", "name": "Star Calc", "version": "1.0.0", "entry": "index.html", "icon": "icon.svg", "category": "Productivity",
-  "description": "A bouncy calculator with history." }
+{
+  "id": "calc",
+  "name": "Star Calc",
+  "version": "2.0.0",
+  "needs": "3.0.0",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "category": "Everyday",
+  "description": "A calculator that keeps the paper strip.",
+  "about": "Everything you work out is printed on a strip of paper beside the keys. Click a line to use its answer again, or tear the strip off and start over.",
+  "points": [
+    "Brackets, percent, powers and roots",
+    "Type on the keyboard, or press the keys",
+    "The strip is still there tomorrow"
+  ]
+}

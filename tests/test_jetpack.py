@@ -18,6 +18,7 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CORE = os.path.join(ROOT, "os", "pkgs", "jstarx-core")
 INSTALL = os.path.join(ROOT, "jetpack", "install.sh")
+UNINSTALL = os.path.join(ROOT, "jetpack", "uninstall.sh")
 sys.path.insert(0, CORE)
 
 NV_OK = "# R32 (release), REVISION: 7.1, GCID: 1, BOARD: t210ref, EABI: aarch64, DATE: test\n"
@@ -64,8 +65,12 @@ def jetpack_root(tmp_path, release=NV_OK, osrel=OS_OK):
     return root
 
 
-def run_install(root):
-    return subprocess.run(["bash", INSTALL, "--root", str(root)], capture_output=True, text=True)
+def run_install(root, script=INSTALL):
+    return subprocess.run(["bash", str(script), "--root", str(root)], capture_output=True, text=True)
+
+
+def everything(root):
+    return {str(p.relative_to(root)) for p in root.rglob("*") if not p.is_dir() or p.is_symlink()}
 
 
 def test_installer_puts_everything_in_place(tmp_path):
@@ -77,6 +82,11 @@ def test_installer_puts_everything_in_place(tmp_path):
     assert not list(opt.rglob("__pycache__"))
     assert os.access(opt / "bin" / "jstarx-swapfile", os.X_OK)
     assert os.access(opt / "bin" / "jstarx-zram", os.X_OK)
+    factory = root / "etc" / "jstarx" / "factory-layer"
+    listed = json.loads((factory / "MANIFEST.json").read_text())["files"]
+    ready = {str(p.relative_to(factory)) for p in factory.rglob("*.pyc")}
+    assert len(ready) == len(list((factory / "starx").glob("*.py")))  # the apps start quicker with it
+    assert ready <= set(listed) and "layer.json" in listed  # and damage in it is noticed
     units = root / "etc" / "systemd" / "system"
     starxd = (units / "jstarx-starxd.service").read_text()
     assert "Environment=PYTHONPATH=/opt/jstarx/lib" in starxd
@@ -120,8 +130,50 @@ def test_installer_warns_about_other_jetpack_4_versions(tmp_path):
     assert "warning" in r.stderr
 
 
+def test_trying_it_out_needs_no_jetpack(tmp_path):
+    """jetpack/README.md says how: with an empty folder."""
+    r = run_install(tmp_path / "try")
+    assert r.returncode == 0, r.stderr
+    assert (tmp_path / "try" / "opt" / "jstarx" / "VERSION").is_file()
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() != 0, reason="only root can give files away")
+def test_the_files_of_the_helper_belong_to_root(tmp_path):
+    """The helper runs as root. In a clone the files belong to you; installed like that, every program of yours could change them."""
+    clone = tmp_path / "clone"
+    clone.mkdir()
+    for part in ("jetpack", "layer", os.path.join("os", "pkgs")):
+        shutil.copytree(os.path.join(ROOT, part), clone / part, ignore=shutil.ignore_patterns("__pycache__"))
+    for path in [clone, *clone.rglob("*")]:
+        os.chown(path, 1000, 1000)
+    root = jetpack_root(tmp_path)
+    r = run_install(root, clone / "jetpack" / "install.sh")
+    assert r.returncode == 0, r.stderr
+    wrong = [str(p) for p in root.rglob("*") if p.lstat().st_uid != 0 or p.lstat().st_gid != 0]
+    assert not wrong, wrong[:5]
+
+
+def test_the_uninstaller_takes_away_what_the_installer_brought_and_nothing_else(tmp_path):
+    root = jetpack_root(tmp_path)
+    for mine in ("etc/systemd/system/other.service", "usr/share/themes/Other/index.theme", "usr/local/share/fonts/mine.ttf",
+                 "home/me/.config/jstarx/settings.json", "opt/other/file", "var/lib/other"):
+        (root / mine).parent.mkdir(parents=True, exist_ok=True)
+        (root / mine).write_text("mine")
+    before = everything(root)
+    assert run_install(root).returncode == 0
+    for made in ("var/lib/jstarx/layers.json", "var/lib/jstarx-swapfile", "run/jstarx/memory.json"):  # what the services write later
+        (root / made).parent.mkdir(parents=True, exist_ok=True)
+        (root / made).write_text("x")
+    assert everything(root) > before
+    r = run_install(root, UNINSTALL)
+    assert r.returncode == 0, r.stderr
+    assert everything(root) == before
+    again = run_install(root, UNINSTALL)
+    assert again.returncode != 0 and "not installed" in again.stderr and everything(root) == before
+
+
 def test_shell_scripts_are_valid():
-    scripts = [INSTALL] + [os.path.join(ROOT, "jetpack", "files", n) for n in ("jstarx-swapfile", "jstarx-zram")]
+    scripts = [INSTALL, UNINSTALL] + [os.path.join(ROOT, "jetpack", "files", n) for n in ("jstarx-swapfile", "jstarx-zram")]
     for path in scripts:
         r = subprocess.run(["bash", "-n", path], capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
@@ -195,29 +247,24 @@ def v1_cgroups(tmp_path, monkeypatch):
     return root
 
 
-def test_without_memory_reclaim_the_saver_drops_the_page_cache(tmp_path, monkeypatch):
+def test_without_memory_reclaim_make_room_gives_back_the_page_cache(tmp_path, monkeypatch):
     v1_cgroups(tmp_path, monkeypatch)
     starxd = fresh("jstarx_core.starxd")
-    assert starxd.can_reclaim() is False
+    assert starxd.can_reclaim() is False and starxd.op_memory_saver()["can"] is False
     monkeypatch.setattr(starxd, "_meminfo", lambda: {"MemTotal": 4 << 30, "MemAvailable": 1 << 30})
     res = starxd.op_memory_free()
     assert (tmp_path / "drop_caches").read_text() == "1"
     assert res["total"] == 4 << 30
 
 
-def test_the_automatic_saver_drops_the_page_cache_at_most_once_a_minute(tmp_path, monkeypatch):
+def test_the_saver_never_empties_the_page_cache_by_itself(tmp_path, monkeypatch):
+    """It did so once a minute. That memory counts as free already, and the SD card had to read every program again."""
     v1_cgroups(tmp_path, monkeypatch)
     starxd = fresh("jstarx_core.starxd")
     monkeypatch.setattr(starxd, "_meminfo", lambda: {"MemTotal": 4 << 30, "MemAvailable": 1 << 30})
-    drop = tmp_path / "drop_caches"
-    starxd.free_ram(2 << 30, gentle=True)
-    assert drop.read_text() == "1"
-    drop.write_text("0")
-    starxd.free_ram(2 << 30, gentle=True)  # again right away: nothing
-    assert drop.read_text() == "0"
-    starxd._last_drop[0] -= 3600  # an hour later
-    starxd.free_ram(2 << 30, gentle=True)
-    assert drop.read_text() == "1"
+    for _ in range(3):
+        starxd.free_ram(2 << 30, gentle=True)
+    assert (tmp_path / "drop_caches").read_text() == "0"
 
 
 def test_nothing_is_dropped_when_enough_is_free(tmp_path, monkeypatch):
@@ -261,7 +308,7 @@ def test_the_helper_starts_and_answers_on_jetpack(tmp_path):
         assert ask("ping")["ok"]
         assert ask("system_update_check")["result"]["state"] == "unsupported"
         assert ask("power_get")["result"]["profile"] == "balanced"
-        assert ask("memory_saver") == {"ok": True, "result": {"on": True}}
+        assert ask("memory_saver")["result"]["on"] is True
         assert ask("memory_free")["ok"]
     finally:
         if proc.poll() is None:

@@ -1,7 +1,7 @@
 """freedesktop.org notification server: app notifications appear in the dynamic island."""
-import time
-
 from gi.repository import Gio, GLib
+
+from .timer import uptime, when
 
 XML = """
 <node>
@@ -56,8 +56,7 @@ class NotificationServer:
                 self.next_id += 1
             note = {"id": nid, "app": app_name or "App", "icon": icon, "summary": summary, "body": body[:400],
                     "actions": [{"key": actions[i], "label": actions[i + 1]} for i in range(0, len(actions) - 1, 2)],
-                    "urgency": int(hints.get("urgency", 1)) if isinstance(hints.get("urgency", 1), int) else 1,
-                    "time": time.time()}
+                    "urgency": int(hints.get("urgency", 1)) if isinstance(hints.get("urgency", 1), int) else 1}
             self.add(note)
             invocation.return_value(GLib.Variant("(u)", (nid,)))
 
@@ -66,10 +65,14 @@ class NotificationServer:
         if "id" not in note:
             note["id"] = self.next_id
             self.next_id += 1
-        note.setdefault("time", time.time())
+        note["up"] = uptime()
         self.history = [n for n in self.history if n["id"] != note["id"]][-49:] + [note]
         self.on_notify(note)
         return note["id"]
+
+    def listed(self):
+        """The messages with the time they came. (Not noted as a time of day: the clock jumps once it finds the internet.)"""
+        return [dict(n, time=when(n["up"])) for n in self.history]
 
     def close(self, nid, reason=2):
         self.history = [n for n in self.history if n["id"] != nid]

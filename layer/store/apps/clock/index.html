@@ -1,30 +1,70 @@
-<!doctype html><html><head><meta charset="utf-8"><title>Star Clock</title>
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Star Clock</title>
 <script>document.write(`<link rel="stylesheet" href="${STARX_CONTEXT.web}/common/theme.css"><link rel="stylesheet" href="${STARX_CONTEXT.web}/apps/app.css"><script src="${STARX_CONTEXT.web}/common/starx.js"><\/script>`);</script>
 <style>
- body{display:flex;flex-direction:column;align-items:center;padding:28px} .tabs{display:flex;gap:8px;margin-bottom:26px}
- .tabs button{padding:9px 18px;border-radius:99px;font-weight:700;background:rgba(255,255,255,.08)} .tabs button.on{background:linear-gradient(135deg,#9D4EDD,#FF8A00);color:#1a0a00}
- .big{font:200 88px var(--font);font-variant-numeric:tabular-nums;letter-spacing:-.03em} .zones{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;width:min(760px,100%)}
- .zone{padding:18px;border-radius:22px} .zone b{font-size:34px;font-weight:300;display:block;font-variant-numeric:tabular-nums}
- .row{justify-content:center;margin-top:16px} #laps{margin-top:16px;width:320px;max-height:220px}
-</style></head><body>
-<div class="tabs"><button data-t="world" class="on">World</button><button data-t="stop">Stopwatch</button><button data-t="timer">Timer</button></div>
-<section id="world"><div class="zones" id="zones"></div></section>
-<section id="stop" class="hidden" style="text-align:center"><div class="big" id="sw">00:00.0</div><div class="row"><button class="btn primary" id="sw-go">Start</button><button class="btn" id="sw-lap">Lap</button><button class="btn" id="sw-reset">Reset</button></div><div class="scroll" id="laps"></div></section>
-<section id="timer" class="hidden" style="text-align:center"><div class="big" id="tm">05:00</div><div class="row"><button class="btn" data-m="-1">−1 min</button><button class="btn" data-m="1">+1 min</button><button class="btn primary" id="tm-go">Start</button><button class="btn" id="tm-reset">Reset</button></div></section>
-<script>
-(function(){
- const S=StarX,$=S.$; const zones=[['Here',undefined],['Tokyo','Asia/Tokyo'],['London','Europe/London'],['New York','America/New_York'],['Sydney','Australia/Sydney'],['Dubai','Asia/Dubai']];
- function world(){ $('#zones').innerHTML=zones.map(([n,z])=>`<div class="zone glass strong fixed-bg"><span class="faint">${n}</span><b>${new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',timeZone:z})}</b></div>`).join(''); }
- world(); setInterval(world, 10000);
- S.$$('.tabs button').forEach(b=>b.onclick=()=>{ S.$$('.tabs button').forEach(x=>x.classList.toggle('on',x===b)); ['world','stop','timer'].forEach(id=>$('#'+id).classList.toggle('hidden',id!==b.dataset.t)); S.spring($('#'+b.dataset.t),{y:20,opacity:0},{y:0,opacity:1}); });
- let swStart=0, swAcc=0, swRun=false, swT=null; const fmt=ms=>{ const m=Math.floor(ms/60000), s=Math.floor(ms%60000/1000), d=Math.floor(ms%1000/100); return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0')+'.'+d; };
- const swNow=()=>swAcc+(swRun?Date.now()-swStart:0);
- $('#sw-go').onclick=()=>{ swRun=!swRun; if(swRun){swStart=Date.now(); swT=setInterval(()=>$('#sw').textContent=fmt(swNow()),100);} else {swAcc=swNow(); clearInterval(swT);} $('#sw-go').textContent=swRun?'Stop':'Start'; };
- $('#sw-lap').onclick=()=>{ $('#laps').insertAdjacentHTML('afterbegin',`<div class="list-row"><span class="grow">Lap ${$('#laps').children.length+1}</span><b>${fmt(swNow())}</b></div>`); };
- $('#sw-reset').onclick=()=>{ swRun=false; clearInterval(swT); swAcc=0; $('#sw').textContent=fmt(0); $('#laps').innerHTML=''; $('#sw-go').textContent='Start'; };
- let tmLeft=300, tmRun=false, tmT=null; const tfmt=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); const tshow=()=>$('#tm').textContent=tfmt(tmLeft);
- S.$$('[data-m]').forEach(b=>b.onclick=()=>{ tmLeft=Math.max(60,tmLeft+60*+b.dataset.m); tshow(); });
- $('#tm-go').onclick=()=>{ tmRun=!tmRun; $('#tm-go').textContent=tmRun?'Pause':'Start'; clearInterval(tmT); if(tmRun) tmT=setInterval(()=>{ tmLeft--; tshow(); if(tmLeft<=0){ clearInterval(tmT); tmRun=false; $('#tm-go').textContent='Start'; tmLeft=300; S.toast('⏰ Time is up!'); S.launchBounce($('#tm'),4); } },1000); };
- $('#tm-reset').onclick=()=>{ clearInterval(tmT); tmRun=false; tmLeft=300; tshow(); $('#tm-go').textContent='Start'; };
-})();
-</script></body></html>
+  #page { padding: 2.3rem 3rem 3rem 3.2rem; }
+  :root[data-wide="no"] #page { padding: 1.7rem 1.8rem 2rem; }
+  #page > h1 { margin-bottom: 1.6rem; }
+
+  /* the clocks hang on a wall of pegboard */
+  .wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr)); gap: 2.2rem 1.6rem; padding: 2.4rem 1.8rem 2.2rem; border: 2px solid var(--line); align-content: start; min-height: calc(100vh - 11rem); }
+  .wall figure { position: relative; margin: 0; display: flex; flex-direction: column; align-items: center; }
+  .wall figure > svg { width: 12rem; height: 12rem; display: block; overflow: visible; }
+  .wall .tag { margin-top: .9rem; font-size: 1.15rem; max-width: 14rem; }
+  .wall .plate { margin-top: .5rem; padding: .25rem .9rem .4rem; background: #fbfbf7; color: #14181a; border: 2px solid #14181a; text-align: center; line-height: 1.25; }
+  .wall .plate b { display: block; font-size: 1.5rem; }
+  .wall .off { position: absolute; right: .6rem; top: -.4rem; width: 2rem; height: 2rem; display: grid; opacity: 0; place-items: center; background: #fbfbf7; color: #14181a; border: 2px solid #14181a; }
+  .wall figure:hover .off, .wall .off:focus { opacity: 1; }
+  .wall .off:hover { background: #d6402b; color: #fff; }
+  .wall .free { display: grid; place-items: center; align-content: center; gap: .6rem; width: 12rem; height: 12rem; border: 3px dashed #7d5a2e; border-radius: 50%; background: var(--peg); color: #14181a; font-weight: 600; font-size: 1.15rem; justify-self: center; }
+  .wall .free:hover { background: #ffc52e; border-style: solid; border-color: #14181a; }
+  .wall .free .ico { width: 2.2rem; height: 2.2rem; }
+
+  .lcd { display: inline-block; padding: 1.1rem 1.8rem 1.3rem; background: #dfe6d6; color: #14181a; border: 3px solid #14181a; box-shadow: 8px 8px 0 var(--shade-in); font: 700 8.5rem/1 var(--mono); letter-spacing: -.04em; white-space: nowrap; }
+  .lcd small { display: inline-block; min-width: 3ch; font-size: .55em; text-align: left; }
+  :root[data-wide="no"] .lcd { font-size: 4.4rem; }
+  .keysrow { display: flex; flex-wrap: wrap; gap: .8rem; margin-top: 1.9rem; }
+  .keysrow .btn { min-height: 3.1rem; min-width: 8.5rem; font-size: 1.25rem; }
+  .both { display: grid; grid-template-columns: max-content minmax(0, 40rem); gap: 1.5rem 4.5rem; align-items: start; }
+  :root[data-wide="no"] .both { grid-template-columns: minmax(0, 1fr); }
+  .laps { margin: 0; border-collapse: collapse; width: 100%; }
+  .laps th { text-align: left; font-weight: 600; color: var(--muted); padding: 0 1rem .4rem 0; }
+  .laps td { padding: .45rem 1rem .55rem 0; border-top: 2px solid var(--paper-3); font-size: 1.15rem; }
+  .laps td.t { font-family: var(--mono); font-weight: 700; }
+  .laps .best { background: var(--green); color: #14181a; }
+  .laps .best td { border-color: #14181a; }
+  .laps td:first-child, .laps th:first-child { padding-left: .8rem; }
+
+  /* the kitchen timer: a red slice that gets smaller */
+  .two { display: grid; grid-template-columns: min(40rem, 72vh) minmax(0, 36rem); gap: 1.5rem 4.5rem; align-items: start; }
+  :root[data-wide="no"] .two { grid-template-columns: 19rem minmax(0, 1fr); gap: 2rem; }
+  #dial { display: block; width: 100%; height: auto; touch-action: none; cursor: grab; }
+  #dial.busy { cursor: default; }
+  #left { font: 700 7rem/1 var(--mono); letter-spacing: -.04em; margin-bottom: 1.3rem; }
+  :root[data-wide="no"] #left { font-size: 3.6rem; }
+  #for { font-size: 1.6rem; font-weight: 700; min-height: 2.2rem; }
+  .quick { display: flex; flex-wrap: wrap; gap: .6rem; margin: .5rem 0 1.5rem; }
+  .spinbox { display: flex; gap: 1rem; margin: .5rem 0 1.5rem; }
+  .spinbox label { display: grid; justify-items: center; gap: .3rem; color: var(--muted); }
+  .spinbox input { width: 5rem; height: 3.3rem; text-align: center; font: 700 1.7rem/1 var(--mono); color: var(--text); background: var(--field); border: 2px solid var(--line); -webkit-user-select: text; user-select: text; }
+  .spinbox input:focus { outline: none; box-shadow: inset 0 -5px 0 var(--mark); }
+  #what { max-width: 24rem; margin: .5rem 0 1.5rem; }
+  #cities { flex: 1; min-height: 16rem; overflow-y: auto; margin-top: .9rem; border: 2px solid var(--line); background: var(--field); }
+  #cities button { display: flex; justify-content: space-between; gap: 1rem; width: 100%; padding: .4rem .9rem .5rem; border-bottom: 2px solid var(--paper-3); font-weight: 600; }
+  #cities button:hover, #cities button.on { background: var(--mark); color: var(--on-mark); }
+  #cities button:hover .muted, #cities button.on .muted { color: inherit; }
+</style>
+</head>
+<body>
+<div class="book">
+  <aside class="index"><nav id="tabs"></nav></aside>
+  <main class="pagebox" id="page"></main>
+</div>
+<div class="over" id="over" hidden><div class="card"><span class="tape">Hang up a clock</span><input class="field" id="q" placeholder="Search for a city or a country" aria-label="Search for a city"><div id="cities"></div>
+  <div class="row" style="margin-top:1.1rem;justify-content:flex-end"><button class="btn" id="enough">Close</button></div></div></div>
+<script src="clock.js"></script>
+</body>
+</html>
