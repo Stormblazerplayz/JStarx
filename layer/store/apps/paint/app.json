@@ -1,2 +1,16 @@
-{ "id": "paint", "name": "Star Paint", "version": "1.0.0", "entry": "index.html", "icon": "icon.svg", "category": "Creative",
-  "description": "Draw with glowing brushes and save to Pictures." }
+{
+  "id": "paint",
+  "name": "Star Paint",
+  "version": "2.0.0",
+  "needs": "3.0.0",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "category": "Drawing",
+  "description": "Draw with pens, shapes, a bucket and stamps.",
+  "about": "A sheet of paper and a box of pens. Draw a plan for your next robot, or just draw. Finished drawings go to the folder Pictures.",
+  "points": [
+    "Pens, a spray can, lines, boxes, circles and a bucket",
+    "Stamps of wheels, gears and motors",
+    "Undo as often as you like"
+  ]
+}

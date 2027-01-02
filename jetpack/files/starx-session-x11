@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# The JStarx desktop on JetPack (X11): the openbox window manager, xcompmgr (so you can see through the
+# space around the Dynamic Island) and the StarShell supervisor. Pick "JStarx" at the login screen.
+set -u
+export XDG_CURRENT_DESKTOP=JStarx XDG_SESSION_DESKTOP=JStarx XDG_SESSION_TYPE=x11
+export GDK_BACKEND=x11 MOZ_ENABLE_WAYLAND=0 MOZ_LEGACY_PROFILES=1 STARX_GPU=never
+export MOZ_GTK_TITLEBAR_DECORATION=client   # Firefox draws its own top bar, which steps around the Dynamic Island
+export GTK_THEME="${GTK_THEME:-JStarx}"     # the JStarx theme for GTK windows (layer/starx/look.py picks white or night paper)
+export STARX_PYTHON="${STARX_PYTHON:-/usr/bin/python3}"
+
+# The active JStarx layer, with the same rules as on the SD card (an update applies at the next start)
+if [ -z "${JSTARX_LAYER:-}" ] || [ ! -f "$JSTARX_LAYER/layer.json" ]; then
+  JSTARX_LAYER="$(readlink -f /var/lib/jstarx/layers/current 2>/dev/null)"
+fi
+if [ ! -f "${JSTARX_LAYER:-/nonexistent}/layer.json" ]; then
+  JSTARX_LAYER="$(readlink -f /etc/jstarx/factory-layer)"
+fi
+export JSTARX_LAYER STARX_APP_BIN="$JSTARX_LAYER/bin/starx-app"
+export PATH="$JSTARX_LAYER/bin:/opt/jstarx/bin:$PATH"
+
+# The cutting mat, so the screen is not black until the desktop has drawn itself
+hsetroot -tile "$JSTARX_LAYER/assets/mat.png" >/dev/null 2>&1 || xsetroot -solid '#1d5850' || true
+
+# The screen: X does not blank it by itself. StarShell turns it off after the time set in Settings.
+xset s off || true
+xset -dpms || true
+
+# Lets you see through the space around the Dynamic Island
+xcompmgr >/dev/null 2>&1 &
+
+# The window manager runs the session. When it exits, the session ends. StarShell starts once
+# openbox is ready, and restarts itself if it crashes.
+exec openbox --config-file "${OPENBOX_CONFIG:-/opt/jstarx/config/openbox/rc.xml}" \
+  --startup "starx-shell-supervisor"

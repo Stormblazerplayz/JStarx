@@ -1,55 +1,73 @@
-/* Shared look for JStarx app windows (Settings, Star Store, AI Center, Spark). */
-html, body { height: 100%; }
-body { background: radial-gradient(120% 90% at 0% 0%, #2C0B5E 0%, #170538 45%, #0E0224 100%); overflow: hidden; }
-.layout { display: grid; grid-template-columns: 260px 1fr; height: 100%; }
-.side { padding: 16px 12px; border-right: 1px solid var(--line); background: rgba(10, 1, 26, .35); display: flex; flex-direction: column; gap: 4px; min-height: 0; }
-.side .search { margin: 2px 4px 10px; height: 38px; }
-.nav { display: flex; flex-direction: column; gap: 2px; overflow: auto; min-height: 0; }
-.nav button { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 12px; font-weight: 600; font-size: 14.5px; color: var(--text-2); text-align: left; }
-.nav button .ni { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex: none; color: #fff; }
-.nav button .ni .ico { width: 17px; height: 17px; }
-.nav button:hover { background: rgba(255,255,255,.07); color: var(--text); }
-.nav button.on { background: rgba(255,255,255,.12); color: var(--text); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
-.main { overflow: auto; padding: 26px 34px 40px; min-width: 0; }
-.main h1 { margin: 0 0 4px; font-size: 28px; letter-spacing: -.02em; }
-.main .lead { margin: 0 0 22px; color: var(--text-2); }
-.card { border-radius: 20px; padding: 6px 18px; margin-bottom: 16px; background: rgba(255,255,255,.055);
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,.09), inset 0 1px 0 rgba(255,255,255,.08); }
-.card.pad { padding: 18px; }
-.card h2 { margin: 12px 0 6px; font-size: 13px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
-.item { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-top: 1px solid rgba(255,255,255,.07); min-height: 58px; }
-.card > .item:first-child, .card > h2 + .item { border-top: 0; }
-.item .txt { flex: 1; min-width: 0; }
-.item .t { font-weight: 650; }
-.item .s { font-size: 13px; color: var(--text-2); margin-top: 1px; }
-.item .ctl { display: flex; align-items: center; gap: 10px; flex: none; }
-.item .ctl .slider { width: 220px; }
-.item .ctl .val { min-width: 54px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); font-weight: 650; }
-.choice { display: grid; grid-template-columns: repeat(var(--n, 3), 1fr); gap: 10px; padding: 12px 0; }
-.choice button { padding: 14px; border-radius: 16px; text-align: left; background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1);
-  transition: transform .35s var(--spring), background .2s; }
-.choice button:hover { background: rgba(255,255,255,.1); }
-.choice button.on { background: rgba(255,138,0,.14); box-shadow: inset 0 0 0 2px var(--o-400); }
-.choice button:active { transform: scale(.96); }
-.choice .ct { font-weight: 700; display: flex; align-items: center; gap: 8px; }
-.choice .cs { font-size: 12.5px; color: var(--text-2); margin-top: 4px; }
-.thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; padding: 12px 0; }
-.thumbs button { border-radius: 14px; overflow: hidden; aspect-ratio: 16/9; position: relative; transition: transform .35s var(--spring); }
-.thumbs button img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.thumbs button span { position: absolute; left: 8px; bottom: 6px; font-size: 12px; font-weight: 700; text-shadow: 0 1px 4px #000; text-transform: capitalize; }
-.thumbs button.on { box-shadow: 0 0 0 3px var(--o-300); transform: scale(1.03); }
-.list-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid rgba(255,255,255,.07); }
-.list-row:first-child { border-top: 0; }
-.big-stat { display: grid; grid-template-columns: repeat(var(--n, 3), 1fr); gap: 12px; margin-bottom: 16px; }
-.big-stat > div { padding: 16px; border-radius: 18px; background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1px rgba(255,255,255,.09); }
-.big-stat b { display: block; font-size: 24px; margin-top: 2px; letter-spacing: -.01em; }
-.big-stat span { font-size: 12.5px; color: var(--text-2); font-weight: 600; }
-textarea.field { height: 96px; padding: 10px 14px; resize: vertical; line-height: 1.4; width: 100%; }
-.status-line { display: flex; align-items: center; gap: 10px; }
-.empty { color: var(--text-2); padding: 18px 0; }
-.page-enter { animation: page-in .45s var(--spring); }
-@keyframes page-in { from { opacity: 0; transform: translateY(14px) scale(.985); } to { opacity: 1; transform: none; } }
-.ni-purple { background: linear-gradient(135deg, #9D4EDD, #5A189A); } .ni-orange { background: linear-gradient(135deg, #FFB347, #F25C05); }
-.ni-blue { background: linear-gradient(135deg, #5B8CFF, #3C2BB0); } .ni-green { background: linear-gradient(135deg, #2BD48A, #0B6B4A); }
-.ni-pink { background: linear-gradient(135deg, #FF7AC6, #9D2B9F); } .ni-gray { background: linear-gradient(135deg, #7C7F99, #3A3D52); }
-.ni-red { background: linear-gradient(135deg, #FF6B81, #B5303F); } .ni-teal { background: linear-gradient(135deg, #4FD1C5, #1C6E7C); }
+/* Shared by the JStarx apps: one sheet of paper fills the window, with index tabs on the left where there are pages.
+   data-wide (set by StarX.fit) tells whether there is room for a second column. */
+body { overflow: hidden; background: var(--paper); }
+
+/* ------------------------------------------------------------------ a book: index tabs and a page */
+.book { display: grid; grid-template-columns: 17.5rem minmax(0, 1fr); height: 100%; }
+.index { display: flex; flex-direction: column; min-height: 0; padding: 1.7rem 0 1rem 1.2rem; background: var(--paper-2); border-right: 2px solid var(--line); }
+.index .field { width: calc(100% - 1.2rem); flex: none; margin-bottom: 1rem; }
+.index nav { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; margin-right: -2px; }
+.index nav::-webkit-scrollbar { width: 0; }
+.index nav button { display: flex; align-items: center; gap: .8rem; width: 100%; min-height: 2.75rem; padding: .2rem .9rem .3rem; font-size: 1.12rem; font-weight: 600; border: 2px solid transparent; border-right: 0; }
+.index nav button:hover { background: var(--paper-3); }
+.index nav button.on { background: var(--paper); border-color: var(--line); box-shadow: inset .45rem 0 0 var(--mark); }
+.index nav button .ico { color: var(--muted); }
+.index nav button.on .ico { color: var(--text); }
+.pagebox { overflow-y: auto; overflow-x: hidden; }
+
+/* ------------------------------------------------------------------ a page: settings on the left, a picture of it on the right */
+.page { display: grid; grid-template-columns: minmax(0, 50rem) minmax(0, 30rem); gap: 0 4.5rem; align-items: start; padding: 2.3rem 3rem 4rem 3.2rem; }
+.page > h1 { grid-column: 1 / -1; margin-bottom: 1.3rem; }
+.page .side { position: sticky; top: 1.5rem; }
+.page section + section { margin-top: 2.3rem; }
+.page h2 { margin-bottom: .5rem; }
+:root[data-wide="no"] .page { grid-template-columns: minmax(0, 50rem); padding: 1.7rem 1.8rem 3rem; }
+:root[data-wide="no"] .page .side { position: static; margin-top: 2.3rem; max-width: 30rem; }
+:root[data-wide="no"] .book { grid-template-columns: 14.5rem minmax(0, 1fr); }
+
+/* one setting: what it is, what it does, and the switch */
+.set { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .2rem 2.2rem; min-height: 3.9rem; padding: .7rem 0 .8rem; border-top: 2px solid var(--paper-3); }
+.set:last-child { border-bottom: 2px solid var(--paper-3); }
+.set b { display: block; font-size: 1.12rem; line-height: 1.3; }
+.set .muted { display: block; max-width: 36rem; line-height: 1.35; }
+.set .ctl { display: flex; align-items: center; gap: .8rem; }
+.set .slider { width: 17rem; }
+.set .val { min-width: 4.6rem; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.set .field { width: 15rem; }
+.set select.field { width: 13rem; }
+.set.tall { grid-template-columns: minmax(0, 1fr); gap: .6rem; }
+.set.tall .ctl { flex-wrap: wrap; }
+.set.tall .field { width: 100%; }
+:root[data-wide="no"] .set .slider { width: 12rem; }
+
+/* pick one of a few */
+.seg { display: inline-flex; border: 2px solid var(--line); background: var(--field); }
+.seg button { min-height: 2.25rem; padding: 0 1rem .1rem; font-weight: 600; white-space: nowrap; }
+.seg button + button { border-left: 2px solid var(--line); }
+.seg button:hover { background: var(--paper-2); }
+.seg button.on { background: var(--mark); color: var(--on-mark); }
+
+/* facts: name and value */
+.facts { display: grid; grid-template-columns: minmax(5.4rem, auto) minmax(0, 1fr); gap: .45rem 1.6rem; margin: 0; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+
+/* a list of things with a picture */
+.things { margin: 0; padding: 0; list-style: none; }
+.things > li, .things > div { display: flex; align-items: center; gap: 1rem; min-height: 3.5rem; padding: .4rem 0 .5rem; border-top: 2px solid var(--paper-3); }
+.things > :last-child { border-bottom: 2px solid var(--paper-3); }
+.things img { width: 2.5rem; height: 2.5rem; flex: none; }
+.things b { display: block; line-height: 1.25; }
+ul.plain { margin: .2rem 0 0; padding: 0; list-style: none; }
+ul.plain li { position: relative; padding: .3rem 0 .35rem 1.6rem; line-height: 1.4; }
+ul.plain li::before { content: ""; position: absolute; left: .1rem; top: .78rem; width: .7rem; height: .7rem; background: var(--mark); border: 2px solid var(--line); }
+
+/* nothing here yet: what to do about it */
+.none { padding: 1.1rem 1.2rem 1.2rem; background: var(--paper-2); border: 2px dashed var(--muted); line-height: 1.45; }
+.none .btn { margin-top: .9rem; }
+
+/* a sheet over the page (a log, a question) */
+.over { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 50; display: grid; place-items: center; background: rgba(20, 24, 26, .5); }
+.over > .card { width: min(58rem, 90vw); max-height: 84vh; display: flex; flex-direction: column; padding: 2.1rem 1.5rem 1.4rem; }
+.log { flex: 1; min-height: 12rem; overflow: auto; margin: 0; padding: .9rem 1rem; background: var(--screen); color: var(--screen-text); border: 2px solid var(--line); font: 400 .92rem/1.5 var(--mono); white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
+.spin { display: inline-flex; animation: spin 1.1s linear infinite; }

@@ -1,115 +1,83 @@
 {
   "name": "Star Store",
-  "featured": "notes",
+  "version": "3.0.0",
+  "featured": "paint",
+  "categories": [
+    "Everyday",
+    "Drawing",
+    "Code and AI",
+    "Fun"
+  ],
   "apps": [
     {
       "id": "calc",
       "name": "Star Calc",
       "type": "web",
-      "version": "1.0.0",
+      "version": "2.0.0",
+      "needs": "3.0.0",
       "icon": "calc",
-      "category": "Productivity",
-      "description": "A bouncy calculator with history.",
-      "size": "4 KB",
+      "category": "Everyday",
+      "description": "A calculator that keeps the paper strip.",
+      "about": "Everything you work out is printed on a strip of paper beside the keys. Click a line to use its answer again, or tear the strip off and start over.",
+      "points": [
+        "Brackets, percent, powers and roots",
+        "Type on the keyboard, or press the keys",
+        "The strip is still there tomorrow"
+      ],
+      "size": "16 KB",
       "files": {
-        "app.json": "df33df2af1b07097334046184d4940aba1dfdc281473a8dfbb4ac01f36770282",
-        "icon.svg": "29d7e93c9df0c6dfb1348e565a5e1006858c3c566006497213c8d0697a18cb93",
-        "index.html": "6ae938f1d7a27234ec0c3624afdd5b30567c52c1716a97b4f312149b5015cb5f"
+        "app.json": "a54be6ca4f6a9841f58c637a24021ec9a44b8ba364eaecae6e75b87383eb4be4",
+        "calc.js": "a1fdb175354ff176cb0c9fef09fc6854a0e36573684add910197c4221ddc4938",
+        "icon.svg": "f04fb9bd62411259ad3a7795a9dec14a86d091b3a02c736a28ff27c7e6fea47d",
+        "index.html": "76557bac825c6f2c36a72063d9a91a5c4bb944dcaac70b98145eb2217d20dc6e",
+        "sums.js": "4ba77b4744cfbd71c20dd57edb732c7e60e28b07e34afeb282272fc402c92bfd"
       }
     },
     {
       "id": "clock",
       "name": "Star Clock",
       "type": "web",
-      "version": "1.0.0",
+      "version": "2.0.0",
+      "needs": "3.0.0",
       "icon": "clock",
-      "category": "Productivity",
-      "description": "World clock, stopwatch and timer.",
-      "size": "5 KB",
+      "category": "Everyday",
+      "description": "Clocks of the world, a stopwatch and a timer.",
+      "about": "See what time it is for somebody far away, count how long your robot takes for a lap, or set a timer for the pizza.",
+      "points": [
+        "Put any city on the wall",
+        "A stopwatch with laps, and the best lap marked",
+        "The timer tells you at the top of the screen, even when this window is hidden"
+      ],
+      "size": "27 KB",
       "files": {
-        "app.json": "6c00ff547d7025cb2e12b41cd950afbf3d65f780db1f85254aafd9396802c401",
-        "icon.svg": "ba7ef57a2450f9726363b6f8a15a34d48dc46d69a39bf981b481ce63e9114d36",
-        "index.html": "c097c059e3ba110444236afe2472d502d62fb396da7cae8b76cf9784b445a8fe"
+        "app.json": "6015200fb62ea331e53252c1ad71b55afaaf57d090286ea3c3750915c17b3fe8",
+        "clock.js": "782914308f07c19820dd2efd1d44706c237b4354c071c80963d76a90bd12f1f8",
+        "icon.svg": "bbfb5e6e479f64a200cf51a7a77255b04fe44a01f823da9329e8dd2ae0d22dca",
+        "index.html": "8a1eacfb3257d50d95c92f7584730b83a2f58b3e00124326079e81e468906ca6"
       }
     },
     {
       "id": "notes",
       "name": "Star Notes",
       "type": "web",
-      "version": "1.0.0",
+      "version": "2.0.0",
+      "needs": "3.0.0",
       "icon": "notes",
-      "category": "Productivity",
-      "description": "Quick notes that save by themselves.",
-      "size": "4 KB",
+      "category": "Everyday",
+      "description": "Sheets of paper that save by themselves.",
+      "about": "Write down ideas, shopping lists for parts, and what you tried. There is no save button, because everything is kept right away.",
+      "points": [
+        "Lists with boxes to tick",
+        "Four colours of paper, and a pin for the important ones",
+        "Finds a word in all your notes"
+      ],
+      "size": "23 KB",
       "files": {
-        "app.json": "20f68df57ccb4c48e9d48d782289408684718c7305d31d26dc9d95459cf5df72",
-        "icon.svg": "6167beb0ab57b39861fbeb86c9fcc9728db6bcedc36d39d904ae1037fce1b28f",
-        "index.html": "c6af4cf8eb163484ebe3f1424dccde5227005e5a020b13a25565a84db2a2af5a"
+        "app.json": "91851562b44fc2673ecfeb6503e1eb956c34da2555d9dae0f368668637972b4b",
+        "icon.svg": "a8fd3c09034fa96d77993abdc530f47f657f98dd501abbcff6120ae5cd6733c8",
+        "index.html": "98b71cae865dbb671ef250dd2fe95025f6567dfa00899940d453aea5ae767914",
+        "notes.js": "16c1b76fdb0c7197f61815ac2783ac4174af80c90588c2573d27f6f8814747b1"
       }
-    },
-    {
-      "id": "paint",
-      "name": "Star Paint",
-      "type": "web",
-      "version": "1.0.0",
-      "icon": "paint",
-      "category": "Creative",
-      "description": "Draw with glowing brushes and save to Pictures.",
-      "size": "5 KB",
-      "files": {
-        "app.json": "3e498624ba669791ed2b735f347f303d1828e47b43230fcb55f5db847b6065d3",
-        "icon.svg": "850323a7cc2c6e0912252ba1e4406bf00b114eb2baaee13bd863f8c5f0b2f351",
-        "index.html": "d18685693dd8caaf3db82a016cbf02871838600eb15f68fa983adb345e582c03"
-      }
-    },
-    {
-      "id": "claude-code",
-      "name": "Claude Code",
-      "type": "nix",
-      "nix": "claude-code",
-      "unfree": true,
-      "exec": [
-        "foot",
-        "-e",
-        "claude"
-      ],
-      "app_id": "foot",
-      "icon": "claude",
-      "category": "AI & Code",
-      "size": "≈ 150 MB",
-      "description": "Anthropic's coding assistant in the terminal. Build and fix code by chatting."
-    },
-    {
-      "id": "ai-kit",
-      "name": "Python AI Kit",
-      "type": "nix",
-      "nix": "python3-ai-kit",
-      "nix_expr": "with import <nixpkgs> {}; python3.withPackages (ps: [ ps.torch ps.numpy ps.pandas ps.matplotlib ps.jupyterlab ])",
-      "exec": [
-        "foot",
-        "-e",
-        "jupyter",
-        "lab"
-      ],
-      "app_id": "foot",
-      "icon": "torch",
-      "category": "AI & Code",
-      "size": "≈ 1.5 GB",
-      "description": "PyTorch, NumPy, pandas and JupyterLab for training your own AI models."
-    },
-    {
-      "id": "vscodium",
-      "name": "VSCodium",
-      "type": "nix",
-      "nix": "vscodium",
-      "exec": [
-        "codium"
-      ],
-      "app_id": "codium",
-      "icon": "code",
-      "category": "AI & Code",
-      "size": "≈ 450 MB",
-      "description": "A full code editor for big projects."
     },
     {
       "id": "files",
@@ -121,9 +89,38 @@
       ],
       "app_id": "thunar",
       "icon": "files",
-      "category": "Productivity",
-      "size": "≈ 30 MB",
-      "description": "Browse folders, USB sticks and SD cards."
+      "category": "Everyday",
+      "size": "30 MB",
+      "description": "Look in folders, USB sticks and SD cards.",
+      "about": "Everything on your Jetson is in folders. Files shows them, and lets you copy, move, rename and throw things away.",
+      "points": [
+        "Drawings are in Pictures, downloads in Downloads",
+        "Drag files from one window into another",
+        "Throw things in the trash first, so you can get them back"
+      ]
+    },
+    {
+      "id": "paint",
+      "name": "Star Paint",
+      "type": "web",
+      "version": "2.0.0",
+      "needs": "3.0.0",
+      "icon": "paint",
+      "category": "Drawing",
+      "description": "Draw with pens, shapes, a bucket and stamps.",
+      "about": "A sheet of paper and a box of pens. Draw a plan for your next robot, or just draw. Finished drawings go to the folder Pictures.",
+      "points": [
+        "Pens, a spray can, lines, boxes, circles and a bucket",
+        "Stamps of wheels, gears and motors",
+        "Undo as often as you like"
+      ],
+      "size": "24 KB",
+      "files": {
+        "app.json": "74bc1a3b0a725dd9f1c88695ae149b6c2c9bed16b709a487c133c8a66e895175",
+        "icon.svg": "7fff2f1857ccf4b8578bb33da8288c3b469690f82d3c2f1660358a158c79d17d",
+        "index.html": "aef81462cacefc350f6b0e306a7d7675b971c15bae2b317f01842a87c25ea4bb",
+        "paint.js": "d067d463cde07ddc9ddf52eabf3889fe83ad0428c10ea27d352cd221a61fb083"
+      }
     },
     {
       "id": "gimp",
@@ -135,9 +132,109 @@
       ],
       "app_id": "gimp",
       "icon": "image",
-      "category": "Creative",
-      "size": "≈ 400 MB",
-      "description": "Edit photos and make artwork like a pro."
+      "category": "Drawing",
+      "size": "400 MB",
+      "description": "Change photos and make big drawings.",
+      "about": "A whole studio for pictures. Cut somebody out of a photo, mix pictures with layers, or draw with your own brushes.",
+      "points": [
+        "Layers, brushes and filters",
+        "Opens and saves PNG, JPG and many more",
+        "Takes a while to learn, so start with Star Paint"
+      ]
+    },
+    {
+      "id": "claude-code",
+      "name": "Claude Code",
+      "type": "nix",
+      "nix": "claude-code",
+      "unfree": true,
+      "from": "25.05",
+      "exec": [
+        "foot",
+        "-e",
+        "claude"
+      ],
+      "app_id": "foot",
+      "icon": "claude",
+      "category": "Code and AI",
+      "size": "150 MB",
+      "description": "Make and repair programs by chatting.",
+      "about": "Tell Claude in the terminal what you want to make, and it writes the code with you. It asks before it changes your files.",
+      "points": [
+        "Works in the folder you start it in",
+        "Explains code that somebody else wrote",
+        "You need a Claude account"
+      ]
+    },
+    {
+      "id": "ai-kit",
+      "name": "Python AI Kit",
+      "type": "nix",
+      "nix": "python3-ai-kit",
+      "from": "23.05",
+      "nix_expr": "with import <nixpkgs> {}; python3.withPackages (ps: [ ps.torch ps.numpy ps.pandas ps.matplotlib ps.jupyterlab ])",
+      "exec": [
+        "foot",
+        "-e",
+        "jupyter",
+        "lab"
+      ],
+      "app_id": "foot",
+      "icon": "torch",
+      "category": "Code and AI",
+      "size": "1.5 GB",
+      "description": "PyTorch and notebooks, to train your own AI.",
+      "about": "The tools that AI makers use, in one box. It opens a notebook in the browser, where you write Python in small pieces and see right away what each piece does.",
+      "points": [
+        "PyTorch for training models",
+        "NumPy and pandas for numbers and tables",
+        "Matplotlib for charts"
+      ]
+    },
+    {
+      "id": "data-kit",
+      "name": "Python Kit",
+      "type": "nix",
+      "nix": "python3-data-kit",
+      "until": "22.11",
+      "nix_expr": "with import <nixpkgs> {}; python3.withPackages (ps: [ ps.numpy ps.pandas ps.matplotlib ps.scikit-learn ps.jupyterlab ])",
+      "exec": [
+        "foot",
+        "-e",
+        "jupyter",
+        "lab"
+      ],
+      "app_id": "foot",
+      "icon": "torch",
+      "category": "Code and AI",
+      "size": "360 MB",
+      "description": "Notebooks for numbers, charts and small AI.",
+      "about": "Opens a notebook in the browser, where you write Python in small pieces and see right away what each piece does.",
+      "points": [
+        "NumPy and pandas for numbers and tables",
+        "Matplotlib for charts",
+        "scikit-learn to teach the computer from examples"
+      ]
+    },
+    {
+      "id": "vscodium",
+      "name": "VSCodium",
+      "type": "nix",
+      "nix": "vscodium",
+      "exec": [
+        "codium"
+      ],
+      "app_id": "codium",
+      "icon": "code",
+      "category": "Code and AI",
+      "size": "320 MB",
+      "description": "A code editor for big projects.",
+      "about": "The editor that many programmers use every day, in its free version. It colours your code, warns about mistakes and has a terminal inside.",
+      "points": [
+        "Python, web pages, C++ and many more",
+        "Search through a whole project at once",
+        "Add-ons for almost everything"
+      ]
     },
     {
       "id": "vlc",
@@ -150,14 +247,14 @@
       "app_id": "vlc",
       "icon": "video",
       "category": "Fun",
-      "size": "≈ 200 MB",
-      "description": "Play any video or music file."
+      "size": "200 MB",
+      "description": "Plays almost any video or music file.",
+      "about": "If a video or a song does not play anywhere else, VLC can probably do it.",
+      "points": [
+        "Videos, music, CDs and streams",
+        "Subtitles, slower and faster",
+        "Small videos play best on a Jetson Nano"
+      ]
     }
-  ],
-  "categories": [
-    "Productivity",
-    "Creative",
-    "AI & Code",
-    "Fun"
   ]
 }

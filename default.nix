@@ -3,7 +3,7 @@
 #   nix-build -A sdImage      the SD card image for the Jetson Nano  -> result/sd-image/*.img
 #   nix-build -A kernel       just the StarX Kernel
 #
-# tools/qemu-test.sh boots the same SD card image in QEMU to test it.
+# tools/qemu-test.py boots the same SD card image in QEMU to test it.
 #
 # Works on an x86_64 Linux PC (the kernel is cross-compiled, everything else comes from the
 # NixOS cache; small JStarx packages build through QEMU, see README) or on an ARM64 machine.

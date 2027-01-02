@@ -1,0 +1,129 @@
+# Builds the JStarx SD card image for the Jetson's built-in NVIDIA 4.9 kernel (NixOS 22.05, see default-22.nix),
+# and publishes it as a release "board-<number>" that boards install as a system update (see sysupdate.py).
+# Runs on pushes to main and to the branch it was made on, when they change its files. Started by hand it only makes the
+# image: boards install the release with the highest number, so nothing else may publish one.
+name: Build JStarx OS image (22.05)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, claude/keen-edison-q2yclm]
+    paths: ["default-22.nix", "os-22/**", "layer/**", "tests/**", ".github/workflows/build-image-2205.yml"]
+
+permissions:
+  contents: write   # to publish the board-<number> update release
+
+jobs:
+  sd-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Make room on the disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost
+          df -h /
+
+      - name: Let this PC run ARM64 programs (QEMU)
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            extra-platforms = aarch64-linux
+
+      - name: Run the JStarx tests
+        run: |
+          # busybox comes last in PATH: one of its small commands is no stand-in for the real one
+          nix-shell -E 'with import (import ./os/nixpkgs.nix) {}; mkShell { packages = [ (python3.withPackages (ps: [ ps.pytest ps.numpy ])) ]; shellHook = "export PATH=$PATH:${busybox}/bin"; }' --run 'python -m pytest -q tests'
+
+      # The desk itself, with the board's own versions of X11, openbox and WebKit: it is started, used and made to crash.
+      # A busy runner can be too slow for a click, so what goes wrong has to go wrong twice.
+      - name: Try the desk on a screen that is not there
+        run: |
+          nix-shell default-22.nix -A deskShell --run 'JSTARX_NEEDS_DESK=1 python3 -m pytest -q tests/test_desktop_x11.py'
+          nix-shell default-22.nix -A deskShell --run 'python3 tools/test-desk-x11.py desk || { mv desk desk-1; python3 tools/test-desk-x11.py desk; }'
+
+      - name: Save the pictures of the desk
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desk-pictures
+          path: |
+            desk/
+            desk-1/
+          if-no-files-found: ignore
+
+      - name: Build the SD card image (NixOS 22.05, NVIDIA 4.9 kernel on the board)
+        run: nix-build default-22.nix -A sdImage -o result-sd
+
+      - name: Compress the image
+        run: |
+          mkdir out
+          xz -T0 -6 -c result-sd/sd-image/*.img > out/jstarx-2205-jetson-nano.img.xz
+          (cd out && sha256sum * > SHA256SUMS)
+          ls -lh out
+
+      - name: Make the system update
+        run: |
+          sys=$(nix-build default-22.nix -A toplevel --no-out-link)
+          nix-store -qR "$sys" > closure.txt
+          : > ours.txt; : > deps.txt
+          # what cache.nixos.org already has, the board downloads from there; the rest is ours
+          while read -r p; do
+            h=$(basename "$p" | cut -c1-32)
+            if curl -sfI --retry 3 "https://cache.nixos.org/$h.narinfo" >/dev/null; then echo "$p" >> deps.txt; else echo "$p" >> ours.txt; fi
+          done < closure.txt
+          echo "$(wc -l < ours.txt) JStarx paths, $(wc -l < deps.txt) from cache.nixos.org"
+          mkdir syscache
+          # Nix writes a path into a cache only when everything it refers to is in that cache already,
+          # so copy the whole system first, then remove what cache.nixos.org has (the board gets it there)
+          nix --extra-experimental-features nix-command copy --no-check-sigs \
+            --to "file://$PWD/syscache?compression=zstd" "$sys"
+          # two paths with the same contents share one file: keep every file that one of ours uses
+          while read -r p; do
+            h=$(basename "$p" | cut -c1-32)
+            sed -n 's/^URL: //p' "syscache/$h.narinfo"
+          done < ours.txt | sort -u > keep-files.txt
+          while read -r p; do
+            h=$(basename "$p" | cut -c1-32)
+            url=$(sed -n 's/^URL: //p' "syscache/$h.narinfo" 2>/dev/null || true)
+            rm -f "syscache/$h.narinfo"
+            if [ -n "$url" ] && ! grep -qxF "$url" keep-files.txt; then rm -f "syscache/$url"; fi
+          done < deps.txt
+          # every path we keep must have its file, or the board could not install the update
+          for n in syscache/*.narinfo; do test -f "syscache/$(sed -n 's/^URL: //p' "$n")"; done
+          echo "$(ls syscache/*.narinfo | wc -l) JStarx paths in the update cache"
+          printf 'StoreDir: /nix/store\nWantMassQuery: 0\nPriority: 30\n' > syscache/nix-cache-info
+          mkdir update
+          tar -C syscache -cf - . | zstd -T0 -10 > update/system-cache.tar.zst
+          jq -n --arg system "$sys" --arg version "$(jq -r .version layer/layer.json)" --rawfile deps deps.txt \
+            '{system: $system, version: $version, deps: ($deps | split("\n") | map(select(length > 0)))}' > update/system.json
+          ls -lh update
+
+      - name: Publish the system update
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: board-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: JStarx board update ${{ github.run_number }}
+          body: |
+            System update for the Jetson board image (NVIDIA 4.9 kernel). Boards install it by themselves
+            (or from Settings), and go back to the previous version if it does not start.
+          prerelease: true
+          make_latest: false
+          files: |
+            update/system.json
+            update/system-cache.tar.zst
+
+      - name: Save the image
+        uses: actions/upload-artifact@v4
+        with:
+          name: jstarx-sd-image-2205
+          path: out/
+          compression-level: 0

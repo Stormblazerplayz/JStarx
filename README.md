@@ -1,139 +1,174 @@
-# ⭐ JStarx OS
+# JStarx OS
 
 **A custom operating system for the NVIDIA Jetson Nano.**
 Made by Storm, coded by Claude.
 
-JStarx is a whole OS stacked on its own kernel, the **StarX Kernel** (Linux 6.12 LTS with the
-JStarx config and boot logo). It has a purple-and-orange liquid-glass desktop with bouncy
-animations, and it is built to run AI 24/7.
+<p align="center"><img src="docs/desk.png" width="860" alt="The JStarx desk: a cutting mat with trays of apps, tools on a rail at the left and the island at the top"></p>
 
-<p align="center"><img src="logos/png/01-nova.png" width="160" alt="JStarx logo"></p>
+JStarx looks like a maker's desk. Your apps lie in trays on a cutting mat, your tools hang on a rail at the left, and
+the Dynamic Island is a strip of label tape at the top that tells you what is going on. It is built to run AI day and
+night.
 
-## What's inside
+<p align="center"><img src="logos/png/jstarx-logo.png" width="130" alt="JStarx logo"></p>
+
+## What is in it
 
 | | |
 |---|---|
-| **Desktop (StarShell)** | Dock at the bottom, Dynamic Island at the top, Start menu, Launchpad with pages, home screen with app folders, Control Center, notifications, spring/bounce animations everywhere |
-| **Boot screen** | JStarx logo that bounces in, glow, progress bar (Plymouth), plus the StarX logo in the kernel |
-| **Settings** | 16 pages: Wi-Fi, Display & Casting, Appearance, Dock & Island, Home & Launchpad, Sound, Power, AI & Spark, Apps, Updates, Repair, Memory, Storage, Users & Privacy, Date & Time, About |
-| **Apps** | Firefox, Claude, Spark 1 (assistant), AI Center, Star Store, Terminal |
-| **Games** | Snake, Dodge, Breaker |
-| **Star Store** | Official JStarx apps you can install later: Notes, Paint, Calculator, Clock, Claude Code, AI Kit (PyTorch + Jupyter), VSCodium, Files, GIMP, VLC |
-| **24/7 AI** | AI Center runs training/serving jobs as system services, keeps them going after a restart, pauses them when the Jetson gets too hot, and has an "AI 24/7" mode that never sleeps |
-| **Spark 1** | Your own assistant model, run by llama.cpp on the Jetson (see below) |
-| **Auto update** | Checks this GitHub repo every few hours: installs the new JStarx layer into a spare slot (A/B, every file checked), and whole-system updates (StarX Kernel, drivers, apps) that GitHub Actions publishes as `system-N` releases |
-| **Auto repair** | Fixes damaged files at every start, undoes an update if the desktop keeps crashing, Safe Mode, and goes back to the last working system if a new one can't start |
-| **Wireless display** | Cast the screen to a Miracast TV or a Chromecast; with no screen plugged in, JStarx finds a wireless display by itself |
-| **Full-screen apps** | Apps open full screen; the title bars of JStarx apps and Firefox curve around the Dynamic Island, and hovering the island opens it (Today and Memory tabs) |
-| **Up to 12 GB memory** | 4 GB RAM + a swap file of up to 8 GB (a quarter of the card: 32 GB cards get the full 8 GB); only what is in use stays in RAM: idle apps and background services move to compressed RAM, then to the swap file, and half of the RAM stays free. Settings → Memory and the island's Memory tab show it |
-| **Power modes** | Low power, Power saver, Balanced, Performance and Extreme (everything at full speed, fan at max); screen dimming and screen off; zram |
-| **Fan** | The StarX Kernel drives the Nano's fan from the temperature; Settings → Power → Fan: Auto or Max |
+| **The desk** | Trays for your apps: drag tools from one to another, rename them or make new ones. Five mats, white or night paper, four markers. Start typing anywhere to find an app or a setting |
+| **The rail** | Your tools, in the order you like. Right-click one to open, close or unpin it |
+| **The island** | Clock, messages, AI jobs, timers, volume. Point at it for a closer look: today, the network, the speed and how full the memory is |
+| **Cards** | Start, every tool, Controls, Ask Spark, Power |
+| **Settings** | 13 pages: Wi-Fi, Desk, Rail and island, Screen, Sound, Speed and heat, Memory, Storage, Spark, Updates, Repair, You, About |
+| **Apps** | Firefox, Claude, Spark, AI Center, Star Store, Terminal |
+| **Games** | Wire Snake, Bolt Dodge, Block Breaker |
+| **Star Store** | Made for JStarx: Star Notes, Star Paint, Star Calc, Star Clock. Also Files, GIMP, VLC, VSCodium and kits for Python |
+| **AI day and night** | AI Center trains and runs models in the background. Jobs go on after a power cut, and pause when the Jetson gets too hot |
+| **Spark** | Your own assistant. It runs on the Jetson itself (see below) |
+| **Updates** | Looks on GitHub every six hours and installs what is new. If a new version does not start, the old one comes back |
+| **Repair** | Checks its own files at every start and puts broken ones back |
+| **Memory** | A swap file of up to 8 GB on the card, so more fits than the Jetson's own memory can hold |
+| **Speed** | Low power, Power saver, Balanced, Fast and Full power, and a fan that follows the heat |
 
-No bloatware: the system only has what JStarx needs. Everything else is in the Star Store.
+Nothing else is installed. What you want on top comes from the Star Store.
 
-## Get JStarx on your Jetson Nano
+## Which image do you need?
 
-You need: a Jetson Nano Developer Kit, a microSD card (32 GB or bigger is best), and a PC.
+There are two, because there are two kinds of Jetson Nano boards.
 
-1. **Get the image.** Download `jstarx-2.0.1-jetson-nano.img.xz` from the
-   [latest release](https://github.com/Stormblazerplayz/JStarx/releases/latest). Every push to
-   main builds a new release (about an hour); every build also keeps the file in the run's
-   **Artifacts** (Actions tab → **Build JStarx OS image**).
-2. **Flash it.** Open [balenaEtcher](https://etcher.balena.io), pick the `.img.xz` file, pick your
-   SD card, press **Flash**.
-3. **Start it.** Put the card in the Jetson, plug in a screen (or don't, see below), keyboard,
-   mouse and power. The JStarx boot screen shows up and then the desktop.
+| Your Jetson Nano | Image | Where it is |
+|---|---|---|
+| **The Developer Kit from NVIDIA** | `jstarx-3.0.0-jetson-nano.img.xz` | The [latest release](https://github.com/Stormblazerplayz/JStarx/releases/latest) |
+| **A Jetson Nano on a robot carrier board**, which starts from its built-in memory with NVIDIA's own kernel | `jstarx-2205-jetson-nano.img.xz` | [Build JStarx OS image (22.05)](https://github.com/Stormblazerplayz/JStarx/actions/workflows/build-image-2205.yml): open the newest green run and download `jstarx-sd-image-2205` under **Artifacts** (log in to GitHub first) |
 
-The first start takes a bit longer because JStarx grows to fill your whole SD card.
+They look and work the same. The differences:
 
-* User: `storm` · Password: `jstarx` (change it in **Settings → Users & Privacy**).
-* No screen? JStarx looks for a Miracast or Chromecast display on your Wi-Fi and casts to it.
+| | Developer Kit | Robot carrier board |
+|---|---|---|
+| Kernel | The StarX Kernel, Linux 6.12 | NVIDIA's 4.9, which is already on the board |
+| Wi-Fi | Intel cards in the M.2 slot, and USB adapters with common Realtek and MediaTek chips | The built-in Realtek card, and USB adapters with the Atheros AR9271 chip |
+| Picture on a TV over Wi-Fi | Yes | No, a cable only |
+| Claude Code and the Python AI Kit in the store | Yes | No, they need newer software. The Python Kit is there instead |
+| Updates come from | `system-N` releases | `board-N` releases |
 
-> **If the Jetson doesn't start JStarx:** its built-in bootloader may be too old. Flash NVIDIA's
-> JetPack 4.6 SD card image once, start it and let it finish setting up (this updates the
-> bootloader inside the Jetson), then flash JStarx again.
+The image for the carrier board starts and passes its tests in an emulated computer. On the real board it is still
+being tried out.
 
-> **ISO file?** The Jetson Nano starts from an SD card image (`.img`, here `.img.xz`), not an `.iso`.
-> An ISO is for PCs and would not start on a Jetson. Flash the `.img.xz` with balenaEtcher.
+## Put it on a card
 
-## Spark 1 (the assistant)
+You need a microSD card (32 GB or bigger is best), a PC and [balenaEtcher](https://etcher.balena.io).
 
-Spark 1 is Storm's own model: a Llama-style transformer with 20 layers, 1024 wide, 16 attention
-heads (4 key/value heads), a 33,039-token vocabulary and a 4,096-token context (about 300M
-parameters). Its weights are in the **Spark1** release of this repo (`sft_best.pt`).
+1. Download the image for your board. If it is a `.zip`, unpack it: the image is the `.img.xz` file inside.
+2. Open balenaEtcher, pick the `.img.xz` file, pick your card, press **Flash**.
+3. Put the card in the Jetson and plug in a screen, a keyboard, a mouse and power.
+
+The first start takes a bit longer, because JStarx grows to fill the whole card.
+
+* The user is `storm`, the password `jstarx`. Change it in **Settings, You**.
+* Windows may ask to format the card after flashing. Say no: it just cannot read the JStarx part.
+* No screen on a Developer Kit? JStarx looks for a Miracast or Chromecast TV in your network and shows itself there.
+
+> **The Developer Kit does not start JStarx?** Its built-in start program may be too old. Flash NVIDIA's JetPack 4.6
+> image once, start it and finish the setup (this updates the start program inside the Jetson), then flash JStarx again.
+
+There is also a way to put the JStarx desktop on top of NVIDIA's own system, without a new card: see
+[`jetpack/README.md`](jetpack/README.md).
+
+## Keys
+
+| Keys | What they do |
+|---|---|
+| `Super + S` | Start |
+| `Super + A` | Every tool |
+| `Super + Space` | Ask Spark |
+| `Super + C` | Controls |
+| `Super + P` | Power |
+| `Super + E` | Settings |
+| `Super + B` | Firefox |
+| `Super + Enter` | Terminal |
+| `Super + Q` | Close the window |
+| `Super + Up` | Full size, and back |
+| `Super + Down` | Put the window away |
+| `Super + Left`, `Super + Right` | Two windows side by side |
+| `Alt + Tab` | The next window |
+| `Print` | Take a picture of the screen |
+
+`Super` is the key with the Windows logo.
+
+## Spark
+
+Spark 1 is Storm's own model: a Llama-style transformer with 20 layers, 1024 wide, 16 attention heads (4 key/value
+heads), a 33,039-token vocabulary and a 4,096-token context (about 300M parameters). Its weights are in the **Spark1**
+release of this repo (`sft_best.pt`).
 
 JStarx gets it ready by itself:
 
-1. When the Jetson is online, it downloads every file in the Spark1 release (it checks each file's
-   checksum, and skips files it already has). You can also press **Settings → AI & Spark → Download Spark 1**.
-2. It reads the PyTorch checkpoint safely (no code inside the file is ever run), works out how the
-   model encodes word positions, and converts it to GGUF (8-bit, about 330 MB).
-3. llama.cpp runs it on the Jetson. Ask Spark from the island, the Start menu or `Super + Space`.
+1. When the Jetson is online, it downloads every file in the Spark1 release and checks each one. **Settings, Spark**
+   has a button for it too.
+2. It reads the PyTorch file safely (no code inside it is ever run), works out how the model stores the places of
+   words, and turns it into a GGUF file (8-bit, about 330 MB).
+3. llama.cpp runs it on the Jetson. Ask it something with `Super + Space`.
 
-**One more file is needed:** the tokenizer Spark 1 was trained with. The checkpoint remembers its
-fingerprint (sha256 `88c43f2c…`). Open the Spark1 release → **Edit** → drag `tokenizer.json` into
-the **"Attach binaries by dropping them here"** box → **Update release**. If you have
-`tokenizer_config.json` (it holds the chat format), upload that too. Then JStarx finishes the setup.
+**One more file is needed:** the tokenizer that Spark 1 was trained with. The model remembers its fingerprint (sha256
+`88c43f2c…`). Open the Spark1 release, press **Edit**, drag `tokenizer.json` into the box for files, press **Update
+release**. If you have `tokenizer_config.json` (it holds the chat format), add that too. JStarx does the rest.
 
-You can also copy the files onto the Jetson and use **Import from file**.
+You can also copy the files to the Jetson and use **Use a file** in **Settings, Spark**.
 
-## Auto repair: what happens when something breaks
+## When something breaks
 
-| Problem | What JStarx does |
+| What happens | What JStarx does |
 |---|---|
-| A JStarx file is damaged or missing | Every start (and **Settings → Repair**) checks all files against `MANIFEST.json` and copies good ones back |
-| An update makes the desktop crash | After 3 crashes in a row, JStarx undoes the update; if it still crashes, Safe Mode |
-| A new system build can't start | The boot counter notices after 2 failed tries and goes back to the last build that worked |
-| The Jetson freezes | The hardware watchdog restarts it |
-| Something worse | Pick **JStarx Recovery** in the boot menu: it checks every system file and repairs it |
-
-All of this is tested in a virtual Jetson (QEMU), see `tools/qemu-test.py`.
+| A file of JStarx is damaged or gone | Every start, and **Settings, Repair**, checks all files against `MANIFEST.json` and puts good ones back |
+| An update makes the desk stop | After three stops in a row it undoes the update |
+| A new system does not start | After two tries it goes back to the last one that worked |
+| The Jetson hangs | The watchdog in the chip restarts it |
+| Something worse, on a Developer Kit | Pick **JStarx Recovery** in the start menu: it checks every file of the system and repairs it |
 
 ## Build it yourself
 
-On any Linux PC with [Nix](https://nixos.org/download):
+On a Linux PC with [Nix](https://nixos.org/download):
 
 ```bash
 nix-build -A sdImage -o result-sd
 ```
 
-The StarX Kernel is cross-compiled; everything else comes from the NixOS cache. On an x86 PC,
-let it run ARM64 programs first (QEMU `binfmt`, e.g. `docker run --privileged --rm tonistiigi/binfmt --install arm64`)
-and add `extra-platforms = aarch64-linux` to `/etc/nix/nix.conf`.
-
-Test the image in QEMU (needs `qemu-system-aarch64` and the `u-boot-qemu` package):
+and for the robot carrier board:
 
 ```bash
-python3 tools/qemu-test.py result-sd/sd-image/jstarx-2.0.1-jetson-nano.img
+nix-build default-22.nix -A sdImage -o result-sd
 ```
 
-Run the unit tests:
+Kernels, drivers and the engine of Spark are cross-compiled, the rest comes from the NixOS cache. An ordinary PC has to
+be able to run ARM64 programs first (`docker run --privileged --rm tonistiigi/binfmt --install arm64`), with
+`extra-platforms = aarch64-linux` in `/etc/nix/nix.conf`.
+
+Run the tests:
 
 ```bash
 python3 -m pytest -q tests
 ```
 
-## How the repo is laid out
+Start the Developer Kit image in an emulated Jetson. It needs `qemu-system-aarch64`, `qemu-img`, the package `u-boot-qemu`
+and, for the screenshots, Pillow for Python (on Ubuntu: `sudo apt install qemu-system-arm qemu-utils u-boot-qemu python3-pil`):
 
-| Folder | What's in it |
+```bash
+python3 tools/qemu-test.py result-sd/sd-image/jstarx-3.0.0-jetson-nano.img
+```
+
+## Where everything is
+
+| Folder | What is in it |
 |---|---|
-| `os/kernel/` | StarX Kernel: config fragment, full config, boot logo, build recipe |
-| `os/modules/` | The OS itself (`jstarx.nix`), boot menu + boot counter, SD card image |
-| `os/pkgs/jstarx-core/` | System services: `starxd`, updater, repair, power, StarAI, Spark server |
-| `os/plymouth/` | The boot screen |
-| `os/config/` | Window theme, keyboard shortcuts, GTK theme |
-| `layer/` | The JStarx layer (updates itself from GitHub): StarShell, apps, games, Star Store, wallpapers |
-| `logos/` | 10 logo concepts (Nova is the official one) |
-| `tools/` | Scripts that make the logos, icons, wallpapers, boot screen, manifests, and the QEMU test |
-| `tests/` | Tests for the updater, repair, power, StarAI and boot counter |
+| `layer/` | JStarx itself: the shell, the apps and games, the store, fonts, icons and themes |
+| `layer/web/common/` | The look: colours and parts (`theme.css`), drawings (`art.js`), the pages of Settings (`pages.js`) |
+| `os/` | The system for the Developer Kit (NixOS 26.05): StarX Kernel, services, boot menu, card image |
+| `os-22/` | The system for the robot carrier board (NixOS 22.05): Wi-Fi drivers, engine of Spark, boot screen, card image |
+| `os/pkgs/jstarx-core/` | The services behind it: updates, repair, speed, AI jobs, Spark |
+| `jetpack/` | Installer for NVIDIA's JetPack 4.6.1 |
+| `logos/` | The logo, and the ten first ideas for it |
+| `tools/` | The scripts that draw the icons, logo, boot screen and themes, and the emulated Jetson |
+| `tests/` | The tests |
 
-## Keyboard shortcuts
-
-| Keys | Does |
-|---|---|
-| `Super` | Start menu |
-| `Super + A` | Launchpad |
-| `Super + Space` | Ask Spark |
-| `Super + C` | Control Center |
-| `Super + P` | Power menu |
-| `Print` | Screenshot |
+The icons, themes, boot screen, store list and `MANIFEST.json` are made by scripts in `tools/`. Change the script, not
+the files it makes.

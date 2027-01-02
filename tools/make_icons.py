@@ -1,100 +1,186 @@
 #!/usr/bin/env python3
-"""Generate JStarx app icons: liquid-glass squircles with a white glyph.
+"""Draw the JStarx app icons: flat objects from a workshop, with an ink outline and no background tile.
 
-Usage: python3 tools/make_icons.py   ->  layer/web/icons/*.svg
+Each icon is a real thing you could pick up (a toolbox, a cassette, a desk globe), drawn on a 128x128 grid
+in the colours of the Bench look (layer/web/common/theme.css).
+Usage: python3 tools/make_icons.py   ->  layer/web/icons/*.svg and layer/store/apps/*/icon.svg
 """
+import math
 import os
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 OUT = os.path.join(ROOT, "layer", "web", "icons")
+STORE = os.path.join(ROOT, "layer", "store", "apps")
 
-# name: (gradient top-left, gradient bottom-right, glyph svg (128x128 space), glyph uses stroke?)
-def ws(width=7, color="#fff"):
-    return f'fill="none" stroke="{color}" stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round"'
+INK, PAPER, YELLOW, RED, GREEN, BLUE = "#14181a", "#fbfbf7", "#ffc52e", "#d6402b", "#41c26b", "#2f6fd6"
+STEEL, STEEL2, DARK, KRAFT, KRAFT2, FOLDER = "#cfd3d5", "#9aa3a6", "#242c2f", "#dcb37c", "#c08d4f", "#ecd3a0"
+CLAY, GOLD, SKY = "#d97757", "#dd9a12", "#bfd6f4"
 
 
-W = ws()
-F = 'fill="#fff"'
+def shape(d, fill="none", width=5, stroke=INK, extra=""):
+    return (f'<path d="{d}" fill="{fill}" stroke="{stroke}" stroke-width="{width}" stroke-linejoin="round" '
+            f'stroke-linecap="round" {extra}/>')
+
+
+def flat(d, fill):
+    return f'<path d="{d}" fill="{fill}"/>'
+
+
+def line(d, color=INK, width=5, extra=""):
+    return shape(d, "none", width, color, extra)
+
+
+def circle(x, y, r, fill, width=5, stroke=INK):
+    return f'<circle cx="{x}" cy="{y}" r="{r}" fill="{fill}"' + (f' stroke="{stroke}" stroke-width="{width}"/>' if width else "/>")
+
+
+def box(x, y, w, h, fill, width=5, r=0, extra=""):
+    return (f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}" fill="{fill}"'
+            + (f' stroke="{INK}" stroke-width="{width}" stroke-linejoin="round"' if width else "") + f" {extra}/>")
+
+
+def turned(body, angle, x=64, y=64):
+    return f'<g transform="rotate({angle} {x} {y})">{body}</g>'
+
+
+def gear(cx, cy, outer, inner, teeth, fill, hole):
+    pts, step = [], 2 * math.pi / teeth
+    for i in range(teeth):
+        a = i * step
+        for part, r in ((-.34, inner), (-.2, outer), (.2, outer), (.34, inner)):
+            pts.append(f"{cx + r * math.cos(a + part * step):.1f} {cy + r * math.sin(a + part * step):.1f}")
+    return shape("M" + "L".join(pts) + "z", fill) + circle(cx, cy, hole, PAPER)
+
+
+def folded_star(cx, cy, r, light=YELLOW, dark=GOLD, width=5, outline=INK):
+    """The JStarx star, folded out of paper: every point has a light and a dark side."""
+    k = r * .13
+    points = [(0, -1), (1, 0), (0, 1), (-1, 0)]
+    out = ""
+    for i, (px, py) in enumerate(points):
+        nx, ny = points[(i + 1) % 4]
+        ax, ay, bx, by = cx + px * r, cy + py * r, cx + nx * r, cy + ny * r
+        mx, my = cx + (px + nx) * k, cy + (py + ny) * k          # where the curve turns
+        hx, hy = (ax + 2 * mx + bx) / 4, (ay + 2 * my + by) / 4  # halfway along the curve
+        # the curve is split in two at its middle, so each half gets its own side of the fold
+        c1x, c1y, c2x, c2y = (ax + mx) / 2, (ay + my) / 2, (mx + bx) / 2, (my + by) / 2
+        out += flat(f"M{cx:.1f} {cy:.1f}L{ax:.1f} {ay:.1f}Q{c1x:.1f} {c1y:.1f} {hx:.1f} {hy:.1f}z", dark)
+        out += flat(f"M{cx:.1f} {cy:.1f}L{hx:.1f} {hy:.1f}Q{c2x:.1f} {c2y:.1f} {bx:.1f} {by:.1f}z", light)
+    return out + (shape(star_path(cx, cy, r), "none", width, outline) if width else "")
+
+
+def star_path(cx, cy, r):
+    k = r * .13
+    return (f"M{cx:.1f} {cy - r:.1f}Q{cx + k:.1f} {cy - k:.1f} {cx + r:.1f} {cy:.1f}Q{cx + k:.1f} {cy + k:.1f} {cx:.1f} {cy + r:.1f}"
+            f"Q{cx - k:.1f} {cy + k:.1f} {cx - r:.1f} {cy:.1f}Q{cx - k:.1f} {cy - k:.1f} {cx:.1f} {cy - r:.1f}z")
+
+
+def burst(cx, cy, outer, inner, points, turn=0.0):
+    pts = []
+    for i in range(points * 2):
+        a = turn + i * math.pi / points
+        r = (outer if i % 4 == 0 else outer * .86) if i % 2 == 0 else inner
+        pts.append(f"{cx + r * math.sin(a):.1f} {cy - r * math.cos(a):.1f}")
+    return "M" + "L".join(pts) + "z"
+
+
+def lines(rows, color=INK, width=5):
+    return "".join(line(f"M{x} {y}h{w}", color, width) for x, y, w in rows)
+
+
+def nut(cx, cy, r, turn=0):
+    pts = [f"{cx + r * math.cos(turn + i * math.pi / 3):.1f} {cy + r * math.sin(turn + i * math.pi / 3):.1f}" for i in range(6)]
+    return shape("M" + "L".join(pts) + "z", STEEL) + circle(cx, cy, r * .42, DARK, 4)
+
+
+def bolt(x, y, angle):
+    return turned(shape(f"M{x - 12} {y - 20}h24v13h-7v23l-5 6-5-6v-23h-7z", STEEL, 4.5)
+                  + line(f"M{x - 5} {y}l10 4M{x - 5} {y + 8}l10 4", STEEL2, 3), angle, x, y)
+
 
 ICONS = {
-    "settings": ("#8E5CF7", "#3C096C", f'''<g {W}><circle cx="64" cy="64" r="15"/>
-      <path d="M64 30v-8M64 106v-8M98 64h8M22 64h8M88 40l6-6M34 94l6-6M88 88l6 6M34 34l6 6"/>
-      <circle cx="64" cy="64" r="30"/></g>'''),
-    "store": ("#FFB347", "#F25C05", f'''<path d="M38 50h52l-5 44a8 8 0 0 1-8 7H51a8 8 0 0 1-8-7z" {W}/>
-      <path d="M50 50v-6a14 14 0 0 1 28 0v6" {W}/>
-      <path d="M64 63l4 9 10 1-7.5 6.5 2.3 9.8L64 84l-8.8 5.3 2.3-9.8L50 73l10-1z" {F}/>'''),
-    "ai": ("#7B2CBF", "#240046", f'''<rect x="38" y="38" width="52" height="52" rx="12" {W}/>
-      <path d="M52 30v8M64 30v8M76 30v8M52 90v8M64 90v8M76 90v8M30 52h8M30 64h8M30 76h8M90 52h8M90 64h8M90 76h8" {W}/>
-      <path d="M64 50q2.5 11.5 14 14q-11.5 2.5-14 14q-2.5-11.5-14-14q11.5-2.5 14-14z" fill="#FFD166"/>'''),
-    "spark": ("#2A0657", "#7B2CBF", '''<g style="mix-blend-mode:screen">
-      <ellipse cx="64" cy="38" rx="11" ry="26" fill="#C77DFF"/><ellipse cx="64" cy="90" rx="11" ry="26" fill="#C77DFF"/>
-      <ellipse cx="38" cy="64" rx="26" ry="11" fill="#C77DFF"/><ellipse cx="90" cy="64" rx="26" ry="11" fill="#C77DFF"/>
-      <ellipse cx="64" cy="64" rx="8" ry="30" fill="#FF9F43" transform="rotate(45 64 64)"/>
-      <ellipse cx="64" cy="64" rx="8" ry="30" fill="#FF9F43" transform="rotate(-45 64 64)"/></g>
-      <circle cx="64" cy="64" r="12" fill="#FFE2B0"/><circle cx="61" cy="61" r="4" fill="#fff"/>'''),
-    "claude": ("#E8875F", "#B5502F", f'''<path d="M34 46a14 14 0 0 1 14-14h32a14 14 0 0 1 14 14v22a14 14 0 0 1-14 14H58l-16 13v-13h0a14 14 0 0 1-8-12z" {W}/>
-      <path d="M72 50a12 12 0 1 0 0 14" {W}/>'''),
-    "terminal": ("#3A2466", "#120626", f'''<rect x="28" y="34" width="72" height="60" rx="12" {ws(6)}/>
-      <path d="M44 56l12 9-12 9" {W}/><path d="M62 76h20" {ws(7, "#FF9F43")}/>'''),
-    "snake": ("#2BD48A", "#0B6B4A", f'''<path d="M30 88q18-46 36-14t34-14" {ws(11)}/>
-      <circle cx="100" cy="60" r="8" {F}/><path d="M42 38q3 9 12 12q-9 3-12 12q-3-9-12-12q9-3 12-12z" fill="#FFD166"/>'''),
-    "dodge": ("#6A4CFF", "#1E0B6B", f'''<path d="M64 24c16 12 22 32 18 52H46c-4-20 2-40 18-52z" {F}/>
-      <circle cx="64" cy="52" r="7" fill="#3A1A8F"/><path d="M50 78l-10 14h14zM78 78l10 14H74z" {F}/>
-      <path d="M58 84h12l-6 18z" fill="#FF9F43"/><circle cx="30" cy="40" r="6" fill="#fff" opacity=".5"/><circle cx="100" cy="92" r="8" fill="#fff" opacity=".5"/>'''),
-    "breaker": ("#FF6B6B", "#8A1E4A", f'''<g {F}><rect x="28" y="30" width="22" height="12" rx="3"/><rect x="53" y="30" width="22" height="12" rx="3" opacity=".75"/>
-      <rect x="78" y="30" width="22" height="12" rx="3"/><rect x="40" y="46" width="22" height="12" rx="3" opacity=".75"/><rect x="66" y="46" width="22" height="12" rx="3"/></g>
-      <circle cx="70" cy="76" r="7" fill="#FFD166"/><rect x="40" y="94" width="48" height="9" rx="4.5" {F}/>'''),
-    "files": ("#4FA3FF", "#3C2BB0", f'''<path d="M30 46a8 8 0 0 1 8-8h16l8 8h28a8 8 0 0 1 8 8v28a8 8 0 0 1-8 8H38a8 8 0 0 1-8-8z" {F} opacity=".95"/>
-      <path d="M30 56h68" stroke="#3C2BB0" stroke-width="4" opacity=".35"/>'''),
-    "notes": ("#FFD166", "#FF8A00", f'''<rect x="36" y="28" width="56" height="72" rx="10" {F}/>
-      <path d="M48 48h32M48 60h32M48 72h20" stroke="#E07000" stroke-width="6" stroke-linecap="round"/>'''),
-    "paint": ("#FF7AC6", "#7B2CBF", f'''<path d="M64 28a36 36 0 1 0 0 72c6 0 8-5 6-9s0-9 6-9h8a16 16 0 0 0 16-16c0-21-16-38-36-38z" {F}/>
-      <circle cx="46" cy="58" r="6" fill="#FF8A00"/><circle cx="58" cy="42" r="6" fill="#7B2CBF"/><circle cx="76" cy="44" r="6" fill="#2BD48A"/><circle cx="46" cy="78" r="6" fill="#4FA3FF"/>'''),
-    "calc": ("#5A6378", "#1C2030", f'''<rect x="36" y="26" width="56" height="76" rx="12" {ws(6)}/>
-      <rect x="46" y="36" width="36" height="14" rx="4" fill="#FF9F43"/>
-      <g {F}><circle cx="51" cy="64" r="5"/><circle cx="64" cy="64" r="5"/><circle cx="77" cy="64" r="5"/><circle cx="51" cy="79" r="5"/><circle cx="64" cy="79" r="5"/><circle cx="77" cy="79" r="5"/><circle cx="51" cy="92" r="4"/><circle cx="64" cy="92" r="4"/></g>
-      <circle cx="77" cy="92" r="4" fill="#FF9F43"/>'''),
-    "clock": ("#9D4EDD", "#3C096C", f'''<circle cx="64" cy="64" r="34" {W}/><path d="M64 44v22l14 8" {ws(7, "#FFD166")}/>'''),
-    "music": ("#FF5E8A", "#7B2CBF", f'''<path d="M54 86V40l36-8v46" {W}/><circle cx="46" cy="88" r="10" {F}/><circle cx="82" cy="80" r="10" {F}/>'''),
-    "code": ("#2F7BD9", "#1B2C6B", f'''<path d="M50 44L32 64l18 20M78 44l18 20-18 20" {W}/><path d="M70 36l-12 56" {ws(7, "#FF9F43")}/>'''),
-    "torch": ("#FF7A3D", "#7B1E1E", f'''<path d="M64 26l22 22a31 31 0 1 1-44 0z" {W}/><circle cx="76" cy="44" r="5" {F}/>'''),
-    "image": ("#2BD48A", "#1E5BB0", f'''<rect x="28" y="36" width="72" height="56" rx="10" {ws(6)}/>
-      <circle cx="50" cy="56" r="7" fill="#FFD166"/><path d="M34 86l22-20 14 12 10-8 18 16" {W}/>'''),
-    "video": ("#FF9F43", "#C0392B", f'''<path d="M50 38l42 26-42 26z" {F}/>'''),
-    "globe": ("#5B8CFF", "#3C096C", f'''<circle cx="64" cy="64" r="34" {W}/><path d="M30 64h68M64 30c-16 18-16 50 0 68M64 30c16 18 16 50 0 68" {W}/>'''),
-    "repair": ("#5DFFB0", "#0F7B6C", f'''<path d="M84 30a22 22 0 0 0-26 30L32 86a8 8 0 0 0 11 11l26-26a22 22 0 0 0 30-26L86 58l-14-2-2-14z" {F}/>'''),
+    "settings": gear(52, 54, 44, 33, 9, STEEL, 13) + gear(96, 96, 26, 18, 8, YELLOW, 6.5),
+    "store": (shape("M44 46v-12a20 20 0 0 1 40 0v12", "none", 6) + shape("M22 42h84l-7 74H29z", KRAFT)
+              + flat("M24.6 44.500h79l-1 11h-77z", KRAFT2) + line("M22 42h84l-7 74H29z") + folded_star(64, 84, 25, "#f0604a", "#b32f1d", 4)),
+    "ai": (line("M64 36V20", INK, 6) + circle(64, 16, 9, RED) + box(8, 58, 14, 26, BLUE, 5) + box(106, 58, 14, 26, BLUE, 5)
+           + box(20, 36, 88, 76, STEEL, 5, 10) + box(32, 48, 64, 34, DARK, 5, 5) + circle(50, 65, 8, YELLOW, 0) + circle(78, 65, 8, YELLOW, 0)
+           + line("M46 97h36", INK, 5) + line("M55 92v10M64 92v10M73 92v10", INK, 4)),
+    "spark": (shape(burst(64, 65, 59, 38, 9, .12), YELLOW) + f'<ellipse cx="51" cy="60" rx="6" ry="8.500" fill="{INK}"/>'
+              f'<ellipse cx="77" cy="60" rx="6" ry="8.500" fill="{INK}"/>' + circle(53, 57, 2.2, PAPER, 0) + circle(79, 57, 2.2, PAPER, 0)
+              + shape("M50 76q14 14 28 0z", RED, 4.5)),
+    "claude": (shape("M20 18h88a8 8 0 0 1 8 8v56a8 8 0 0 1-8 8H66L40 113V90H20a8 8 0 0 1-8-8V26a8 8 0 0 1 8-8z", CLAY)
+               + lines([(32, 42, 64), (32, 62, 42)], PAPER, 8)),
+    "terminal": (shape("M52 94h24v14H52z", STEEL) + shape("M34 108h60v8H34z", STEEL) + box(10, 14, 108, 82, STEEL, 5, 7)
+                 + box(20, 24, 88, 62, DARK, 5, 3) + line("M33 42l15 12-15 12", YELLOW, 8) + line("M57 70h26", PAPER, 8)),
+    "files": (shape("M14 30h34l10 12h56v66H14z", KRAFT2) + turned(box(24, 24, 74, 60, PAPER), -5) + lines([(36, 40, 44), (35, 52, 50)], STEEL2, 4)
+              + shape("M8 58h112l-9 52H17z", FOLDER) + box(46, 76, 36, 14, INK, 0)),
+    "notes": (box(18, 20, 76, 94, YELLOW) + box(18, 20, 76, 16, INK, 0) + line("M32 14v14M48 14v14M64 14v14M80 14v14", STEEL, 5)
+              + lines([(32, 54, 48), (32, 70, 48), (32, 86, 30)]) + turned(shape("M62 79h44v16H62z", GREEN) + shape("M106 79l16 8-16 8z", FOLDER)
+                                                                           + flat("M115 83.500l7 3.500-7 3.500z", INK) + shape("M50 79h12v16H50z", RED), 128, 88, 87)),
+    "paint": (shape("M62 20c30 0 52 18 52 42 0 16-14 19-25 17-12-2-13 9-8 16 5 8-1 17-17 17C34 112 12 92 12 66S34 20 62 20z", KRAFT)
+              + circle(40, 50, 9, RED, 4) + circle(64, 40, 9, BLUE, 4) + circle(89, 52, 9, GREEN, 4) + circle(36, 77, 9, YELLOW, 4)
+              + turned(shape("M58 68h54v9H58z", RED, 4.5) + shape("M44 66h14v13H44z", STEEL, 4.5) + shape("M44 66c-10 0-16 4-22 6.500 6 2.500 12 6.500 22 6.500z", INK, 3), -48, 74, 72)),
+    "calc": (box(24, 10, 80, 108, DARK, 5, 7) + box(34, 20, 60, 24, "#cfe0c4", 4.5) + line("M58 26v12M67 26h11v6H67v6h11", INK, 4)
+             + "".join(box(34 + c * 22, 54 + r * 19, 16, 13, YELLOW if c == 2 else PAPER, 3.5) for r in range(3) for c in range(3))),
+    "clock": (line("M38 104l-8 12M90 104l8 12", INK, 8) + shape("M22 46A22 22 0 0 1 54 20z", YELLOW) + shape("M106 46A22 22 0 0 0 74 20z", YELLOW)
+              + circle(64, 70, 42, RED) + circle(64, 70, 30, PAPER, 4) + line("M64 50v20l14 9", INK, 6)
+              + line("M64 44v3M64 93v3M38 70h3M87 70h3", INK, 4)),
+    "music": (box(8, 24, 112, 80, BLUE, 5, 6) + box(20, 34, 88, 42, PAPER, 4.5) + flat("M22 36h84v8H22z", RED) + box(34, 50, 60, 20, DARK, 4, 10)
+              + circle(47, 60, 6, PAPER, 0) + circle(81, 60, 6, PAPER, 0) + shape("M34 104l6-16h48l6 16z", STEEL)),
+    "code": (box(12, 14, 104, 100, DARK, 5, 7) + "".join(box(x, y, w, 9, c, 0, 4.5) for x, y, w, c in (
+        (26, 30, 30, RED), (62, 30, 34, PAPER), (38, 47, 52, YELLOW), (38, 64, 24, PAPER), (68, 64, 30, GREEN), (38, 81, 40, SKY), (26, 96, 22, RED)))),
+    "torch": (shape("M66 8c4 20 34 32 34 64a36 36 0 0 1-72 0c0-18 10-26 14-38 6 4 10 10 11 16 9-10 14-24 13-42z", RED)
+              + shape("M65 54c3 12 17 18 17 35a18 18 0 0 1-36 0c0-13 12-19 19-35z", YELLOW, 4.5) + shape("M40 110h48v10H40z", STEEL)),
+    "image": turned(box(16, 12, 96, 104, PAPER) + box(26, 22, 76, 66, SKY, 4.5) + circle(82, 40, 9, YELLOW, 4)
+                    + shape("M26 88l24-34 18 24 11-13 23 23z", GREEN, 4.5), -5),
+    "video": (box(12, 52, 104, 62, DARK, 5, 3) + turned(box(12, 32, 104, 20, PAPER, 5, 2) + "".join(flat(f"M{20 + i * 26} 34h13l-12 16h-13z", INK) for i in range(4))
+                                                        + line("M12 32h104v20H12z"), -9, 14, 50) + shape("M54 66l28 17-28 17z", YELLOW, 4.5)),
+    "globe": ('<clipPath id="g"><circle cx="60" cy="54" r="40"/></clipPath>' + line("M88 12A51 51 0 0 1 74 103", INK, 13) + line("M88 12A51 51 0 0 1 74 103", STEEL, 5)
+              + circle(60, 54, 40, BLUE) + '<g clip-path="url(#g)">' + shape("M30 26c14-10 28-6 27 6s-16 9-15 21-13 15-22 4c-5-14 0-24 10-31z", GREEN, 4)
+              + shape("M70 52c12-6 27 0 26 12s-13 24-22 23-4-12-8-20-5-11 4-15z", GREEN, 4) + "</g>" + line("M60 14a40 40 0 1 0 .1 0z")
+              + shape("M62 100h16v10H62z", STEEL) + shape("M42 110h58v9H42z", STEEL)),
+    "repair": (turned(shape("M88 2a17 17 0 0 0-14 24L50 62l14 9 24-36a17 17 0 0 0 16-24l-9 12-11-7z", STEEL), 8, 74, 40)
+               + shape("M42 56V42a6 6 0 0 1 6-6h20a6 6 0 0 1 6 6v14", "none", 7) + box(8, 56, 112, 56, RED, 5, 4) + line("M8 76h112")
+               + box(26, 68, 14, 18, YELLOW, 4.5) + box(88, 68, 14, 18, YELLOW, 4.5)),
+    "box": (shape("M14 46h100v68H14z", KRAFT) + shape("M14 46l14-24h72l14 24z", FOLDER) + shape("M54 22h20l4 24v24H50V46z", PAPER, 4.5)
+            + line("M50 46h28", INK, 4) + line("M26 98h22M26 88h14", INK, 4)),
+    "snake": (line("M16 92c0-22 30-26 34-6s30 20 34-4-6-32-20-36", INK, 23) + line("M16 92c0-22 30-26 34-6s30 20 34-4-6-32-20-36", GREEN, 13)
+              + shape("M10 92h12v16H10z", STEEL, 4.5) + shape("M36 30a20 20 0 0 1 20-16h20a14 14 0 0 1 14 14v8a18 18 0 0 1-18 18H56a22 22 0 0 1-20-24z", GREEN)
+              + circle(62, 27, 6.500, PAPER, 4) + circle(63, 27, 2.4, INK, 0) + line("M36 38l-14 4M22 42l-8-4M22 42l-6 7", RED, 4.5)
+              + circle(106, 30, 9, RED, 4.5) + line("M106 39v12", STEEL2, 4)),
+    "dodge": (bolt(30, 34, 20) + bolt(98, 30, -24) + box(34, 66, 12, 20, DARK, 4, 3) + box(82, 66, 12, 20, DARK, 4, 3) + box(34, 96, 12, 20, DARK, 4, 3)
+              + box(82, 96, 12, 20, DARK, 4, 3) + shape("M52 54h24l8 12v50H44V66z", BLUE) + box(52, 72, 24, 15, SKY, 4.5) + circle(55, 61, 4, YELLOW, 3)
+              + circle(73, 61, 4, YELLOW, 3) + line("M54 100h20", PAPER, 5)),
+    "breaker": ("".join(box(x, y, w, 17, c, 5) for x, y, w, c in ((8, 14, 34, RED), (46, 14, 34, YELLOW), (84, 14, 36, BLUE), (26, 36, 34, GREEN), (64, 36, 34, RED)))
+                + circle(74, 76, 10, STEEL) + box(24, 100, 76, 15, FOLDER, 5) + line("M36 101v6M48 101v8M60 101v6M72 101v8M84 101v6", INK, 3.5)),
 }
 
 
-def icon_svg(c1, c2, glyph):
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
-<defs>
-  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{c1}"/><stop offset="1" stop-color="{c2}"/></linearGradient>
-  <linearGradient id="hi" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".42"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient>
-  <radialGradient id="rim" cx=".5" cy="1" r=".7"><stop offset="0" stop-color="#FF9F43" stop-opacity=".35"/><stop offset="1" stop-color="#FF9F43" stop-opacity="0"/></radialGradient>
-  <filter id="gs" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#10002B" flood-opacity=".35"/></filter>
-</defs>
-<rect x="4" y="4" width="120" height="120" rx="30" fill="url(#bg)"/>
-<rect x="4" y="4" width="120" height="120" rx="30" fill="url(#rim)"/>
-<g filter="url(#gs)">{glyph}</g>
-<path d="M10 52 C12 24 26 10 54 9 L74 9 C100 10 116 22 118 48 C100 36 30 34 10 52Z" fill="url(#hi)"/>
-<rect x="4.75" y="4.75" width="118.5" height="118.5" rx="29.25" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="1.5"/>
-</svg>
-'''
+def logo():
+    """The app badge: the folded star on a square of black label tape, with a small one beside it."""
+    return box(6, 6, 116, 116, INK, 0) + folded_star(58, 70, 46, width=0) + folded_star(98, 29, 15, PAPER, STEEL2, 0)
+
+
+def svg(body, size=128):
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="{size}" height="{size}">{body}</svg>\n'
 
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    for name, (c1, c2, glyph) in ICONS.items():
+    drawings = dict(ICONS, jstarx=logo(), **{"jstarx-mark": folded_star(64, 64, 58, width=6)})
+    for name, body in drawings.items():
         with open(os.path.join(OUT, f"{name}.svg"), "w") as f:
-            f.write(icon_svg(c1, c2, glyph))
-    # JStarx logo for the shell (start button, about page, boot screen)
-    src = os.path.join(ROOT, "logos", "jstarx-logo.svg")
-    mark = os.path.join(ROOT, "logos", "jstarx-mark.svg")
-    for s, d in ((src, "jstarx.svg"), (mark, "jstarx-mark.svg")):
-        with open(s) as fi, open(os.path.join(OUT, d), "w") as fo:
-            fo.write(fi.read())
-    print("wrote", len(ICONS) + 2, "icons to", os.path.abspath(OUT))
+            f.write(svg(body))
+    for app in sorted(os.listdir(STORE)):                       # Notes, Paint, Calculator and Clock carry their own copy
+        if app in ICONS and os.path.isdir(os.path.join(STORE, app)):
+            with open(os.path.join(STORE, app, "icon.svg"), "w") as f:
+                f.write(svg(ICONS[app]))
+    logos = os.path.join(ROOT, "logos")
+    with open(os.path.join(logos, "jstarx-logo.svg"), "w") as f:
+        f.write(svg(logo(), 512))
+    with open(os.path.join(logos, "jstarx-mark.svg"), "w") as f:
+        f.write(svg(folded_star(64, 64, 58, width=6), 512))
+    print("wrote", len(drawings), "icons to", os.path.abspath(OUT))
 
 
 if __name__ == "__main__":

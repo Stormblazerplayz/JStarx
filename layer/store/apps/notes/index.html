@@ -1,28 +1,73 @@
-<!doctype html><html><head><meta charset="utf-8"><title>Star Notes</title>
-<script>document.write(`<link rel="stylesheet" href="${STARX_CONTEXT.web}/common/theme.css"><link rel="stylesheet" href="${STARX_CONTEXT.web}/apps/app.css"><script src="${STARX_CONTEXT.web}/common/starx.js"><\/script>`);</script>
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Star Notes</title>
+<script>document.write(`<link rel="stylesheet" href="${STARX_CONTEXT.web}/common/theme.css"><link rel="stylesheet" href="${STARX_CONTEXT.web}/apps/app.css"><script src="${STARX_CONTEXT.web}/common/starx.js"><\/script><script src="${STARX_CONTEXT.web}/common/art.js"><\/script>`);</script>
 <style>
- .layout{grid-template-columns:280px 1fr}
- .note{display:block;width:100%;text-align:left;padding:10px 12px;border-radius:12px;margin-bottom:4px}
- .note:hover{background:rgba(255,255,255,.07)} .note.on{background:rgba(255,138,0,.14);box-shadow:inset 0 0 0 1px rgba(255,159,67,.5)}
- .note b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .note span{font-size:12px;color:var(--text-3)}
- #title{font:700 26px var(--font);background:none;border:0;outline:none;color:var(--text);width:100%;margin-bottom:8px}
- #body{width:100%;height:calc(100% - 70px);background:none;border:0;outline:none;color:var(--text);font:16px/1.6 var(--font);resize:none}
- .main{display:flex;flex-direction:column}
-</style></head><body>
-<div class="layout"><aside class="side"><div class="row" style="padding:0 4px 8px"><input class="field grow" id="q" placeholder="Search notes"><button class="btn small primary" id="new">New</button></div><div class="nav" id="list"></div></aside>
-<main class="main"><input id="title" placeholder="Title"><textarea id="body" placeholder="Start typing…"></textarea><div class="row" style="justify-content:space-between"><span class="faint" id="saved">Saved</span><button class="btn small danger" id="del">Delete note</button></div></main></div>
-<script>
-(async function(){
- const S=StarX,$=S.$; let notes=(await S.call('appdata.get',{key:'notes'}).catch(()=>null))||[]; let cur=null, t=null;
- if(!notes.length) notes=[{id:Date.now(),title:'Welcome to Star Notes',body:'Notes save by themselves.\nMake a new one with the New button.',time:Date.now()}];
- const save=()=>{ clearTimeout(t); $('#saved').textContent='Saving…'; t=setTimeout(async()=>{ await S.call('appdata.set',{key:'notes',value:notes}).catch(e=>S.toast(e.message)); $('#saved').textContent='Saved'; },400); };
- function list(){ const q=$('#q').value.toLowerCase(); $('#list').innerHTML=notes.filter(n=>!q||(n.title+n.body).toLowerCase().includes(q)).sort((a,b)=>b.time-a.time).map(n=>`<button class="note ${cur&&n.id===cur.id?'on':''}" data-id="${n.id}"><b>${S.esc(n.title||'Untitled')}</b><span>${new Date(n.time).toLocaleString()}</span></button>`).join(''); }
- function open(n){ cur=n; $('#title').value=n.title; $('#body').value=n.body; list(); }
- $('#list').onclick=e=>{ const b=e.target.closest('.note'); if(b) open(notes.find(n=>n.id==b.dataset.id)); };
- $('#new').onclick=()=>{ const n={id:Date.now(),title:'',body:'',time:Date.now()}; notes.push(n); open(n); $('#title').focus(); save(); };
- $('#del').onclick=()=>{ if(!cur) return; notes=notes.filter(n=>n!==cur); save(); notes.length?open(notes[0]):$('#new').click(); };
- $('#title').oninput=()=>{ cur.title=$('#title').value; cur.time=Date.now(); list(); save(); };
- $('#body').oninput=()=>{ cur.body=$('#body').value; cur.time=Date.now(); save(); };
- $('#q').oninput=list; open(notes.sort((a,b)=>b.time-a.time)[0]);
-})();
-</script></body></html>
+  /* a pile of slips on the left, the sheet you write on lies on the desk */
+  [data-colour="white"] { --sheet: #fbfbf7; --rule: #cddce4; }
+  [data-colour="yellow"] { --sheet: #ffe391; --rule: #e6c25a; }
+  [data-colour="blue"] { --sheet: #cfe1f8; --rule: #a5c2e6; }
+  [data-colour="green"] { --sheet: #cdebc8; --rule: #9fd097; }
+  body { display: grid; grid-template-columns: 21rem minmax(0, 1fr); }
+  :root[data-wide="no"] body { grid-template-columns: 17rem minmax(0, 1fr); }
+  #pile { display: flex; flex-direction: column; min-height: 0; padding: 1.5rem 0 0; background: var(--paper-2); border-right: 2px solid var(--line); }
+  #pile .top { display: grid; gap: .8rem; padding: 0 1.2rem 1.1rem; border-bottom: 2px solid var(--line); }
+  #slips { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 1.1rem 0 2rem 1.2rem; }
+  #slips button { position: relative; display: block; width: calc(100% - 1.2rem); margin-bottom: -2px; padding: .55rem .9rem .7rem; background: var(--sheet); color: #14181a; border: 2px solid #14181a; }
+  #slips button:hover { z-index: 1; width: calc(100% - .7rem); }
+  #slips button.on { z-index: 2; width: 100%; border-right: 0; box-shadow: inset .5rem 0 0 var(--mark); padding-left: 1.3rem; }
+  #slips b { display: block; font-size: 1.15rem; line-height: 1.3; padding-right: 1.6rem; }
+  #slips span.line, #slips span.when { display: block; font-size: 1rem; line-height: 1.35; color: #3c4548; }
+  #slips .ico { position: absolute; right: .6rem; top: .6rem; }
+  #slips button.on .ico { right: 1rem; }
+  mark { background: #14181a; color: #fbfbf7; padding: 0 .15em; }
+  #gone { padding: .8rem 1.2rem 1rem; border-top: 2px solid var(--line); background: var(--paper); line-height: 1.35; }
+
+  #desk { position: relative; min-width: 0; overflow: hidden; }
+  #mat { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  #sheet { position: absolute; left: calc(50% - 2.2rem - min(28rem, 50% - 5.5rem)); top: 3.2rem; bottom: 2.4rem; width: min(56rem, 100% - 11rem); display: flex; flex-direction: column; background: var(--sheet); color: #14181a; border: 2px solid #14181a; box-shadow: 12px 12px 0 rgba(6, 20, 18, .42); }
+  #sheet[hidden] + #tools { display: none; }
+  #title { flex: none; width: 100%; height: 4.4rem; padding: .8rem 2rem .3rem 4.6rem; border: 0; background: none; color: inherit; font: 700 2.1rem/1.2 var(--sans); -webkit-user-select: text; user-select: text; }
+  #title::placeholder { color: #14181a; opacity: .38; }
+  #scroll { flex: 1; min-height: 0; overflow-y: auto; }
+  #body { min-height: 100%; padding: 0 2rem 4rem 4.6rem; outline: none; -webkit-user-select: text; user-select: text; font-size: 1.3rem; line-height: 2.25rem; overflow-wrap: anywhere; white-space: pre-wrap; background: linear-gradient(to right, transparent 3.7rem, #e0796a 3.7rem, #e0796a calc(3.7rem + 2px), transparent calc(3.7rem + 2px)), repeating-linear-gradient(to bottom, transparent 0, transparent calc(2.25rem - 2px), var(--rule) calc(2.25rem - 2px), var(--rule) 2.25rem); cursor: text; }
+  #body > div { position: relative; min-height: 2.25rem; }
+  #body > .tick { padding-left: 2.2rem; }
+  #body > .tick::before { content: ""; position: absolute; left: 0; top: .5rem; width: 1.3rem; height: 1.3rem; background: #fff; border: 2px solid #14181a; cursor: pointer; }
+  #body > .done { color: #596163; text-decoration: line-through; }
+  #body > .done::before { background: #41c26b url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.500l4.500 4.500L19 7.500' fill='none' stroke='%2314181a' stroke-width='3.500'/%3E%3C/svg%3E") center / 100% no-repeat; }
+  #body.empty > div:first-child::after { content: "Write something"; position: absolute; left: 0; top: 0; opacity: .38; pointer-events: none; }
+  #tools { position: absolute; left: calc(50% - 1.7rem + min(28rem, 50% - 5.5rem)); top: 3.2rem; width: 3.4rem; display: grid; gap: .8rem; }
+  #tools button { width: 3.4rem; height: 3.4rem; display: grid; place-items: center; background: #fbfbf7; color: #14181a; border: 2px solid #14181a; box-shadow: 4px 4px 0 rgba(6, 20, 18, .42); }
+  #tools button:hover { background: #ffc52e; }
+  #tools button:active { transform: translate(4px, 4px); box-shadow: none; }
+  #tools button.on { background: var(--mark); color: var(--on-mark); }
+  #tools .ico { width: 1.7rem; height: 1.7rem; }
+  #tools .inks { display: grid; border: 2px solid #14181a; box-shadow: 4px 4px 0 rgba(6, 20, 18, .42); }
+  #tools .inks button { width: 100%; height: 2.5rem; border: 0; box-shadow: none; background: var(--sheet); transform: none; }
+  #tools .inks button + button { border-top: 2px solid #14181a; }
+  #tools .inks button.on::after { content: ""; width: 1.1rem; height: 1.1rem; background: #14181a; }
+  #none { position: absolute; left: 50%; top: 32%; width: 25rem; margin-left: -12.5rem; padding: 2.2rem 1.8rem 1.8rem; text-align: center; }
+  #none p { margin-bottom: 1.2rem; }
+</style>
+</head>
+<body>
+<aside id="pile">
+  <div class="top"><button class="btn primary" id="new"></button><input class="field" id="q" placeholder="Find a word" aria-label="Find a word in all notes"></div>
+  <div id="slips"></div>
+  <div id="gone" hidden></div>
+</aside>
+<main id="desk">
+  <canvas id="mat"></canvas>
+  <section id="sheet" hidden>
+    <input id="title" maxlength="120" placeholder="Title" aria-label="Title">
+    <div id="scroll"><div id="body" contenteditable="true" spellcheck="false" role="textbox" aria-multiline="true" aria-label="Note"></div></div>
+  </section>
+  <div id="tools"></div>
+  <div id="none" class="card" hidden><h2>No notes here</h2><p>Take a new sheet and write down an idea.</p><button class="btn primary" data-new></button></div>
+</main>
+<script src="notes.js"></script>
+</body>
+</html>

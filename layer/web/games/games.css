@@ -1,14 +1,43 @@
-html, body { height: 100%; margin: 0; }
-body { background: radial-gradient(120% 100% at 20% 0%, #2C0B5E, #10002B 60%, #0A0018); display: flex; flex-direction: column; overflow: hidden; }
-.hud { display: flex; align-items: center; gap: 18px; padding: 12px 20px; font-weight: 700; }
-.hud .score { font-size: 22px; font-variant-numeric: tabular-nums; }
-.hud .faint { font-weight: 600; }
-.stage { position: relative; flex: 1; margin: 0 16px 16px; border-radius: 22px; overflow: hidden;
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), 0 20px 50px -20px rgba(0,0,0,.8); }
-#game { width: 100%; height: 100%; display: block; }
-#overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(10, 0, 24, .45); cursor: pointer; }
-#overlay.hidden { display: none; }
-.card-o { padding: 30px 40px; border-radius: 30px; text-align: center; max-width: 460px; }
-.card-o h1 { margin: 0 0 6px; font-size: 38px; letter-spacing: -.02em; background: linear-gradient(135deg, #E0AAFF, #FFB347); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.card-o p { margin: 0 0 6px; color: var(--text-2); font-size: 16px; }
-.card-o .keys { margin-top: 14px; font-size: 13px; color: var(--text-3); }
+/* The three games: the field lies on your own desk mat, and the score sheet is beside it. */
+body { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; overflow: hidden; }
+.stage { position: relative; min-width: 0; overflow: hidden; }
+.stage canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+.ground { position: absolute; }
+#sheet { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: grid; place-items: center; background: rgba(20, 24, 26, .34); }
+#sheet > .card { width: min(33rem, 92%); padding: 2.3rem 1.8rem 1.7rem; }
+#sheet h2 { font-size: 2rem; margin-bottom: .5rem; }
+#sheet p { font-size: 1.18rem; line-height: 1.45; margin-bottom: 1.1rem; }
+#sheet .seg { display: flex; margin-bottom: 1.2rem; border: 2px solid var(--line); background: var(--field); }
+#sheet .seg button { flex: 1; min-height: 3.4rem; padding: .3rem .6rem .45rem; text-align: center; font-weight: 700; font-size: 1.12rem; line-height: 1.15; }
+#sheet .seg button + button { border-left: 2px solid var(--line); }
+#sheet .seg button small { display: block; font-size: .98rem; font-weight: 500; }
+#sheet .seg button.on { background: var(--mark); color: var(--on-mark); }
+#sheet .btn { min-height: 3rem; font-size: 1.2rem; padding: .1rem 1.6rem .25rem; }
+
+.score { display: flex; flex-direction: column; overflow-y: auto; padding: 2rem 1.7rem 1.5rem; background: var(--paper); border-left: 2px solid var(--line); }
+.score h1 { font-size: 1.9rem; margin-bottom: 1.1rem; }
+.score h2 { margin: 1.7rem 0 .5rem; }
+.lcd { display: flex; align-items: baseline; justify-content: space-between; padding: .5rem .9rem .6rem; background: #dfe6d6; color: #14181a; border: 2px solid var(--line); }
+.lcd span { font-weight: 600; }
+.lcd b { font: 700 2.7rem/1.1 var(--mono); letter-spacing: -.03em; }
+#extra { margin-top: 1.1rem; }
+#extra .things { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .4rem; min-height: 2.2rem; }
+#extra svg { width: 2rem; height: 2.2rem; display: block; }
+#extra .off { opacity: .2; }
+.top { margin: 0; padding: 0; list-style: none; }
+.top li { display: flex; align-items: baseline; gap: .9rem; padding: .3rem 0 .38rem; border-top: 2px solid var(--paper-3); }
+.top li:last-child { border-bottom: 2px solid var(--paper-3); }
+.top b { min-width: 3.4rem; font-size: 1.2rem; }
+.top .new { background: var(--mark); color: var(--on-mark); box-shadow: -.5rem 0 0 var(--mark), .5rem 0 0 var(--mark); }
+.top .new span { color: inherit; }
+.caps { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .55rem 1rem; align-items: center; margin: 0; }
+.caps dt { display: flex; gap: .25rem; }
+.caps dd { margin: 0; }
+kbd { display: inline-grid; place-items: center; min-width: 1.9rem; height: 1.9rem; padding: 0 .45rem .1rem; background: var(--field); border: 2px solid var(--line); border-bottom-width: 4px; font: 600 1rem/1 var(--sans); }
+.score .end { display: flex; gap: .7rem; margin-top: auto; padding-top: 1.6rem; }
+:root[data-wide="no"] body { grid-template-columns: minmax(0, 1fr) 17.5rem; }
+:root[data-wide="no"] .score { padding: 1.3rem 1.2rem 1.1rem; }
+:root[data-wide="no"] .score h2 { margin-top: 1.1rem; }
+:root[data-wide="no"] .lcd b { font-size: 2.1rem; }
+kbd .ico { width: 1.05rem; height: 1.05rem; }
+kbd .flip { transform: rotate(180deg); }

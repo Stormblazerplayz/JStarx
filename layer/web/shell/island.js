@@ -1,261 +1,242 @@
-/* The dynamic island: clock + status, morphs for notifications, volume and live activities. */
+/* The island: a strip of label tape with the time and what is going on. More tape rolls out for messages,
+   the volume, and for a closer look when the pointer rests on it. A click opens the controls. */
 (function () {
   'use strict';
   const S = window.StarX, $ = S.$;
   const island = $('#island');
-  const SMALL = { w: 620, h: 52 }, BIG = { w: 620, h: 150 };
+  const TOP = 7, TAPE = 38, MIN = 236;
   let net = {}, power = {}, idle = false;
   let mode = 'compact', modeTimer = null;
-  const queue = [];
+  let card = null;  // the card that is open now: the tape stays small beside it
+  let queue = [], note = null;  // messages that wait for their turn, and the one that is out
 
   $('#logo').src = S.ctx.web + '/icons/jstarx-mark.svg';
 
-  /* ---------- geometry helpers ---------- */
-  function setSize(w, h) {
+  /* ---------- the piece of tape that is rolled out ---------- */
+  let now = { w: MIN, h: TAPE }, goal = { w: MIN, h: TAPE }, speed = { w: 0, h: 0 }, loop = 0, guard = 0, last = '';
+  function send(rest) {
+    const w = Math.round(now.w / 2) * 2, h = Math.round(now.h);
+    const key = `${w},${h},${rest}`;
+    if (key === last) return; last = key;
+    S.send('shell.shape', { rects: [{ x: Math.round((innerWidth - w) / 2), y: TOP, w, h }], rest });
+  }
+  function arrive() {
+    cancelAnimationFrame(loop); clearTimeout(guard); loop = 0;
+    now = { w: goal.w, h: goal.h }; speed = { w: 0, h: 0 };
+    send(mode === 'compact');
+  }
+  function roll(w, h) {
+    w = Math.min(innerWidth, Math.max(w, mode === 'compact' ? MIN : 0)); h = Math.min(innerHeight - TOP, h);
     island.style.width = w + 'px'; island.style.height = h + 'px';
-    island.style.borderRadius = Math.min(h / 2, 30) + 'px';
+    goal = { w, h };
+    if (w === now.w && h === now.h) { arrive(); return; }
+    if ((document.documentElement.dataset.motion || 'full') === 'off') { arrive(); return; }
+    clearTimeout(guard); guard = setTimeout(arrive, 900);  // a busy Jetson can drop frames: it always arrives
+    if (loop) return;
+    let before = performance.now();
+    const bounce = document.documentElement.dataset.motion === 'reduced' ? 0 : parseFloat(document.documentElement.dataset.bounce || '.6');
+    const pull = 420, brake = 2 * Math.sqrt(pull) * (1 - .55 * bounce);
+    const tick = t => {
+      let dt = Math.min(.05, (t - before) / 1000); before = t;
+      for (let left = dt; left > 0; left -= .008) {
+        const d = Math.min(.008, left);
+        ['w', 'h'].forEach(k => { speed[k] += (pull * (goal[k] - now[k]) - brake * speed[k]) * d; now[k] += speed[k] * d; });
+      }
+      now.w = Math.max(40, Math.min(innerWidth, now.w)); now.h = Math.max(20, Math.min(innerHeight - TOP, now.h));
+      if (Math.abs(goal.w - now.w) < .6 && Math.abs(goal.h - now.h) < .6 && Math.abs(speed.w) < 12 && Math.abs(speed.h) < 12) { arrive(); return; }
+      send(false);
+      loop = requestAnimationFrame(tick);
+    };
+    loop = requestAnimationFrame(tick);
   }
-  function surface(big, w, h) {
-    const s = w ? { w: Math.min(BIG.w, w + 20), h: Math.min(BIG.h, h + 18) } : (big ? BIG : SMALL);
-    // exclusive 0: the island floats over full-screen apps instead of pushing them down
-    S.send('shell.size', { surface: 'island', w: s.w, h: s.h, exclusive: 0 });
-    watchShape(900);
+  /** How big a mode wants to be when nothing holds it back. */
+  function measure(id, width) {
+    const el = $('#' + id);
+    island.style.width = width ? width + 'px' : 'max-content'; island.style.height = 'auto';
+    const r = { w: Math.ceil(el.offsetWidth / 2) * 2, h: el.scrollHeight };
+    return r;
   }
-  /* The surface is see-through around the pill: tell the shell the pill's exact shape (it follows
-     every frame of the bouncy morphs), so apps show around it and clicks next to it reach them. */
-  let lastShape = '', shapeUntil = 0, shapeLoop = false;
-  function reportShape() {
-    const r = island.getBoundingClientRect();
-    const scale = island.offsetWidth ? r.width / island.offsetWidth : 1;
-    const rad = (parseFloat(getComputedStyle(island).borderTopLeftRadius) || 0) * scale;
-    const sh = { surface: 'island', x: Math.floor(r.left), y: Math.floor(r.top), w: Math.ceil(r.width), h: Math.ceil(r.height), r: Math.round(rad * 10) / 10 };
-    const key = [sh.x, sh.y, sh.w, sh.h, sh.r].join(',');
-    if (key !== lastShape) { lastShape = key; S.send('shell.shape', sh); }
-  }
-  function watchShape(ms) {
-    shapeUntil = Math.max(shapeUntil, performance.now() + (ms || 600));
-    if (shapeLoop) return;
-    shapeLoop = true;
-    const tick = () => { reportShape(); if (performance.now() < shapeUntil) requestAnimationFrame(tick); else { shapeLoop = false; reportShape(); } };
-    requestAnimationFrame(tick);
-  }
-  /* What is behind the island: the wallpaper on the desktop, or the app's curved title bar when an
-     app is full screen (the same bar + bay JStarx apps draw), so the island blends into either. */
-  let geo = null, overApp = false, bayW = 0;
-  function bayBackground() {
-    const W = innerWidth, cx = W / 2, B = 40, D = 57, ro = 12, rb = 20;
-    const hw = compactWidth() / 2 + 16;
-    const p = `M0 0H${W}V${B}H${cx + hw + ro}A${ro} ${ro} 0 0 0 ${cx + hw} ${B + ro}V${D - rb}A${rb} ${rb} 0 0 1 ${cx + hw - rb} ${D}` +
-      `H${cx - hw + rb}A${rb} ${rb} 0 0 1 ${cx - hw} ${D - rb}V${B + ro}A${ro} ${ro} 0 0 0 ${cx - hw - ro} ${B}H0Z`;
-    // the thin glass edge: along the bottom of the bar and around the bay (as apps and Firefox draw it)
-    const e = `M0 ${B + 0.5}H${cx - hw - ro}A${ro} ${ro} 0 0 1 ${cx - hw} ${B + ro}V${D - rb}A${rb} ${rb} 0 0 0 ${cx - hw + rb} ${D - 0.5}` +
-      `H${cx + hw - rb}A${rb} ${rb} 0 0 0 ${cx + hw} ${D - rb}V${B + ro}A${ro} ${ro} 0 0 1 ${cx + hw + ro} ${B + 0.5}H${W}`;
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${innerHeight}"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="58" gradientUnits="userSpaceOnUse">` +
-      `<stop offset="0" stop-color="#2E0D5C"/><stop offset="1" stop-color="#1A053D"/></linearGradient></defs>` +
-      `<rect width="100%" height="100%" fill="#150530"/><path d="${p}" fill="url(#g)"/><path d="${e}" fill="none" stroke="rgba(255,255,255,0.14)"/></svg>`;
-    document.body.style.backgroundImage = `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
-    document.body.style.backgroundSize = 'auto'; document.body.style.backgroundPosition = '0 0';
-  }
-  function alignGlass() {
-    if (overApp) { bayBackground(); }
-    else {
-      const scr = S.ctx.screen || { width: innerWidth };
-      S.wallBehind(geo ? geo.x : (scr.width - innerWidth) / 2, geo ? geo.y : 0);
-    }
-    watchShape(300);
-  }
-  function input() { watchShape(300); }
-  S.on('windows', wins => { const o = (wins || []).length > 0; if (o !== overApp) { overApp = o; alignGlass(); S.repaint(); } });
-  S.on('geometry', g => { geo = g; alignGlass(); S.repaint(); });
-  window.addEventListener('resize', () => watchShape(600));
-  ['transitionrun', 'transitionend', 'mouseenter', 'mouseleave', 'mousedown', 'mouseup'].forEach(ev => island.addEventListener(ev, () => watchShape(700)));
-  new MutationObserver(() => watchShape(700)).observe(island, { childList: true, subtree: true, characterData: true, attributes: true });
 
-  /* ---------- compact content ---------- */
-  function compactWidth() {
-    const act = $('#act').textContent.trim() ? $('#act').getBoundingClientRect().width + 10 : 0;
-    const icons = $('#icons').getBoundingClientRect().width;
-    return Math.round(10 + 20 + 10 + $('#time').getBoundingClientRect().width + 14 + act + icons + 16);
+  /* ---------- every day ---------- */
+  const drawn = {};
+  function draw(id, html) {  // only what changed: less work on a slow board
+    if (drawn[id] !== html) { drawn[id] = html; $('#' + id).innerHTML = html; }
   }
-  function renderCompact() {
-    const sec = S.settings.island && S.settings.island.seconds;
-    $('#time').textContent = S.time(new Date(), sec);
-    const icons = [];
-    const st = Shell.status;
-    if (st.cast && st.cast.state === 'casting') icons.push(S.icon('display'));
-    if (power.profile === 'saver') icons.push(S.icon('leaf'));
-    else if (power.profile === 'low') icons.push(S.icon('leaf'));
+  function activity() {
+    const st = Shell.status, ai = st.ai || {}, job = (ai.jobs || []).find(j => j.state === 'running');
+    if (job && (!S.settings.island || S.settings.island.ai_activity !== false)) {
+      const name = S.esc((job.name || 'AI').slice(0, 16));
+      if (job.kind === 'serve') return `${S.icon('chip')}${name}`;
+      const p = Math.max(0, Math.min(100, Math.round(job.progress || 0)));
+      return `${name}<span class="bar"><i style="width:${p}%"></i></span>${p}%`;
+    }
+    const sys = st.sysupdate || {}, up = st.update || {};
+    if (sys.state === 'downloading') return `${S.icon('download')}Update ${sys.progress != null ? sys.progress + '%' : ''}`;
+    if (sys.state === 'installing') return `${S.icon('download')}Installing`;
+    if (sys.state === 'ready') return `${S.icon('restart')}Restart to update`;
+    if (up.state === 'downloading') return `${S.icon('download')}Updating`;
+    if (st.spark && st.spark.state === 'downloading') return `${S.icon('download')}Spark ${st.spark.progress || 0}%`;
+    if (st.cast && st.cast.state === 'searching') return `${S.icon('display')}Looking for a screen`;
+    if (st.cast && st.cast.state === 'casting') return `${S.icon('display')}${S.esc((st.cast.device || 'TV').slice(0, 16))}`;
+    return '';
+  }
+  function compact() {
+    const set = S.settings.island || {}, d = new Date();
+    $('#time').textContent = S.time(d, set.seconds);
+    draw('act', activity());
+    draw('date', $('#act').innerHTML ? '' : S.esc(d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })));
+    const icons = [], n = Shell.network(net);
+    if (power.profile === 'saver' || power.profile === 'low') icons.push(S.icon('leaf'));
     else if (power.profile === 'performance' || power.profile === 'extreme') icons.push(S.icon('bolt'));
-    if (S.settings.island && S.settings.island.dnd) icons.push(S.icon('bellOff'));
-    const wired = (net.devices || []).some(d => d.type === 'ethernet' && String(d.state).startsWith('connected'));
-    if (wired) icons.push(S.icon('ethernet'));
-    else if (net.ssid) icons.push(S.icon('wifi'));
-    else icons.push(S.icon('wifiOff'));
-    $('#icons').innerHTML = icons.join('');
-
-    // live activities: AI training progress, casting search
-    let act = '';
-    const ai = st.ai || {};
-    const running = (ai.jobs || []).filter(j => j.state === 'running');
-    if (running.length && (!S.settings.island || S.settings.island.ai_activity)) {
-      const j = running[0]; const p = Math.max(0, Math.min(100, j.progress || 0));
-      const c = 2 * Math.PI * 7;
-      act = `<svg class="prog" viewBox="0 0 18 18"><circle cx="9" cy="9" r="7" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="3"/>
-        <circle cx="9" cy="9" r="7" fill="none" stroke="#FF9F43" stroke-width="3" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - p / 100)}"/></svg>
-        ${S.esc(j.kind === 'serve' ? (j.name || 'AI') : `${(j.name || 'Training').slice(0, 14)} ${Math.round(p)}%`)}${ai.temp ? ` · ${Math.round(ai.temp)}°` : ''}`;
-    } else if (st.cast && st.cast.state === 'searching') {
-      act = `${S.icon('display')} Finding a display…`;
-    } else if (st.cast && st.cast.state === 'casting') {
-      act = `${S.icon('display')} ${S.esc((st.cast.device || 'TV').slice(0, 16))}`;
-    } else if (st.update && st.update.state === 'downloading') {
-      act = `${S.icon('download')} Updating…`;
-    }
-    $('#act').innerHTML = act;
-    $('#logo').classList.toggle('busy', running.length > 0);
-    if (mode === 'compact') { setSize(compactWidth(), 38); }
+    if (set.dnd) icons.push(S.icon('bellOff'));
+    icons.push(n.signal != null && n.icon === 'wifi' ? Shell.bars(n.signal) : S.icon(n.icon));
+    draw('icons', icons.join(''));
+    if (mode === 'compact') { const r = measure('compact'); roll(r.w, TAPE); }
   }
 
-  /* ---------- modes ---------- */
-  function show(which, ms) {
+  /* ---------- the timer of Star Clock runs along here ---------- */
+  let timer = { state: 'off' }, ends = 0, ticking = null;
+  const timeLeft = () => timer.state === 'running' ? Math.max(0, (ends - performance.now()) / 1000) : timer.left || 0;
+  function clockText(s) {
+    s = Math.ceil(s - .05); const two = n => String(n).padStart(2, '0');
+    return s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s % 3600 / 60))}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
+  }
+  function tick() {
+    clearTimeout(ticking);
+    const el = $('#tick'), on = timer.state === 'running' || timer.state === 'paused', left = timeLeft();
+    const text = on ? clockText(left) : '', wider = text.length !== (el._text || '').length;
+    if (text !== el._text) { el._text = text; el.innerHTML = on ? S.icon(timer.state === 'paused' ? 'pause' : 'clock') + text : ''; }
+    el.classList.toggle('held', timer.state === 'paused');
+    if (wider) compact();
+    if (timer.state === 'running' && left > 0) ticking = setTimeout(tick, idle ? 5000 : (left - .05) % 1 * 1000 + 25);
+  }
+  S.on('timer', t => { timer = t || { state: 'off' }; ends = performance.now() + (timer.left || 0) * 1000; tick(); });
+
+  /* ---------- rolling out more tape ---------- */
+  function show(which, width, ms) {
     clearTimeout(modeTimer);
     mode = which;
     ['compact', 'note', 'osd', 'peek'].forEach(m => $('#' + m).classList.toggle('on', m === which));
-    $('#compact').classList.toggle('off', which !== 'compact');
     if (which === 'compact') {
-      setSize(compactWidth(), 38);
-      setTimeout(() => surface(false), 600);
-      if (queue.length) setTimeout(() => showNote(queue.shift()), 700);
+      compact();
+      note = null;
+      if (queue.length && !card) modeTimer = setTimeout(() => { if (queue.length && !card) message(queue.shift()); }, 500);
       return;
     }
+    const r = measure(which, width);
+    roll(width, which === 'osd' ? TAPE : r.h);
     if (ms) modeTimer = setTimeout(() => show('compact'), ms);
   }
 
-  function showNote(n) {
-    if (mode === 'note') { queue.push(n); return; }
-    surface(true, 500, 92);
-    const ic = n.icon && S.iconNames.includes(n.icon) ? n.icon : (n.icon === 'jstarx' ? 'star' : 'bell');
-    $('#note').innerHTML = `<div class="nicon">${S.icon(ic)}</div><div class="grow"><div class="napp">${S.esc(n.app)}</div>
-      <div class="nsum">${S.esc(n.summary)}</div><div class="nbody">${S.esc(n.body)}</div></div>`;
-    $('#note')._id = n.id;
-    setTimeout(() => { setSize(500, 92); show('note', 5200); }, 30);
+  function picture(n) {
+    if (S.iconNames.includes(n.icon)) return S.icon(n.icon);
+    const src = !n.icon || n.icon === 'jstarx' ? S.ctx.web + '/icons/jstarx-mark.svg' : /^(file:\/\/|\/)/.test(n.icon) ? String(n.icon).replace(/^\//, 'file:///') : '';
+    return src ? `<img src="${S.esc(src)}" alt="">` : S.icon('bell');
   }
+  /** A new message. Over an open card only an urgent one rolls out: the others wait, and Controls lists them at once. */
+  function message(n) {
+    const urgent = n.urgency >= 2;
+    queue = queue.filter(q => q.id !== n.id);  // (an app may send its message again with other words)
+    if (card && !urgent) { if (card !== 'control') queue.push(n); return; }
+    if (mode === 'note' && note.n.id !== n.id) { if (urgent) queue.unshift(n); else queue.push(n); return; }
+    const acts = (n.actions || []).filter(a => a.key !== 'default' && a.label).slice(0, 3);
+    $('#note').innerHTML = `<span class="pic">${picture(n)}</span><div class="grow"><div class="who">${S.esc(n.app)}</div>
+      <div class="sum">${S.esc(n.summary)}</div>${n.body ? `<div class="txt">${S.esc(n.body)}</div>` : ''}
+      ${acts.length ? `<div class="acts">${acts.map(a => `<button data-act="${S.esc(a.key)}">${S.esc(a.label)}</button>`).join('')}</div>` : ''}</div>`;
+    show('note', 500, urgent ? 0 : acts.length ? 15000 : 5500);   // an urgent one waits for a click
+    note = { n, urgent, since: performance.now() };
+  }
+  /** A card opens: the message must not lie on top of it. When it is urgent or nobody could read it yet, it comes back after the card. */
+  function makeRoom() {
+    if (card !== 'control' && (note.urgent || performance.now() - note.since < 3000)) queue.unshift(note.n);
+    show('compact');
+  }
+  /** It stays for as long as the pointer is on it. (A minute at most: the mouse may just lie there.) */
+  function holdNote(ms) { if (note.urgent) return; clearTimeout(modeTimer); modeTimer = setTimeout(() => show('compact'), ms); }
 
-  async function showOsd(kind) {
-    surface(false);
+  async function osd(kind) {
     let level = 0, icon = 'volume';
-    if (kind === 'volume') {
-      try { const a = await S.call('audio.get'); level = a.muted ? 0 : a.volume; icon = a.muted || !level ? 'mute' : 'volume'; } catch (e) { }
-    } else { icon = 'sun'; try { level = (await S.call('display.get')).backlight.level; } catch (e) { level = 100; } }
-    $('#osd').innerHTML = `${S.icon(icon)}<div class="meter"><i style="width:${level}%"></i></div><span class="pct">${level}%</span>`;
-    setSize(320, 44);
-    show('osd', 1600);
+    try {
+      if (kind === 'brightness') { icon = 'sun'; level = (await S.call('display.get')).backlight.level; }
+      else { const a = await S.call('audio.get'); level = a.muted ? 0 : a.volume; icon = level ? 'volume' : 'mute'; }
+    } catch (e) { return; }
+    $('#osd').innerHTML = `${S.icon(icon)}<span class="bar"><i style="width:${Math.min(100, level)}%"></i></span><span class="pct">${level}%</span>`;
+    if (mode !== 'note') show('osd', 320, 1700);
   }
 
-  /* ---------- hover: the island opens by itself, and closes when the pointer leaves ---------- */
-  let peekTimer = null, peekTab = 'today';
-  const PEEK = { w: 460, h: 108 };
-  async function peekBody() {
-    if (peekTab === 'memory') {
+  let peekTimer = null, tab = 'today';
+  async function peekHtml() {
+    const tabs = [['today', 'Today'], ['memory', 'Memory']].map(([id, name]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}">${name}</button>`).join('');
+    const head = `<div class="tabs">${tabs}<span>Click for the controls</span></div>`;
+    if (tab === 'memory') {
       let m = {}; try { m = await S.call('memory.info'); } catch (e) { }
-      const ram = m.ram || {}, gb = n => ((n || 0) / 1073741824).toFixed(1);
-      const pr = ram.total ? Math.round(100 * ram.used / ram.total) : 0;
-      const ps = m.swap_total ? Math.round(100 * m.swap_used / m.swap_total) : 0;
-      return `<div class="pmem"><div class="pml"><span>${S.icon('memory')}<b>${gb(ram.used)}</b> of ${gb(ram.total)} GB RAM</span><span class="faint">${gb(m.usable)} GB usable</span></div>
-          <div class="meter"><i style="width:${pr}%"></i></div>
-          <div class="pml"><span>${S.icon('disk')}<b>${gb(m.swap_used)}</b> of ${gb(m.swap_total)} GB swap</span><span class="faint">idle apps</span></div>
-          <div class="meter swap"><i style="width:${ps}%"></i></div></div>`;
+      const ram = m.ram || {}, gb = n => ((n || 0) / 1073741824).toFixed(1), pct = (a, b) => b ? Math.round(100 * a / b) : 0;
+      return `${head}<div class="mem"><div><b>Memory</b><span>${gb(ram.used)} of ${gb(ram.total)} GB</span></div><span class="bar"><i style="width:${pct(ram.used, ram.total)}%"></i></span>
+        <div><b>Resting apps</b><span>${gb(m.swap_used)} of ${gb(m.swap_total)} GB</span></div><span class="bar"><i style="width:${pct(m.swap_used, m.swap_total)}%"></i></span></div>`;
     }
-    const st = Shell.status || {};
-    const now = new Date();
-    const wired = (net.devices || []).some(d => d.type === 'ethernet' && String(d.state).startsWith('connected'));
-    const ai = (st.ai && st.ai.jobs || []).filter(j => j.state === 'running');
-    const prof = { low: 'Low power', saver: 'Power saver', balanced: 'Balanced', performance: 'Performance', extreme: 'Extreme' }[power.profile] || 'Balanced';
-    return `<div><div class="pbig">${S.esc(S.time(now))}</div>
-        <div class="pdate">${S.esc(now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</div></div>
-      <div class="prow"><span>${S.icon(wired ? 'ethernet' : (net.ssid ? 'wifi' : 'wifiOff'))}${S.esc(wired ? 'Ethernet' : (net.ssid || 'Not connected'))}</span>
-        <span>${S.icon('bolt')}${S.esc(prof)}</span>
-        <span>${S.icon('chip')}${ai.length ? `${ai.length} AI job${ai.length > 1 ? 's' : ''} running` : 'AI ready'}</span></div>`;
+    const d = new Date(), n = Shell.network(net), jobs = ((Shell.status.ai || {}).jobs || []).filter(j => j.state === 'running').length;
+    const prof = { low: 'Low power', saver: 'Power saver', balanced: 'Balanced', performance: 'Fast', extreme: 'Full power' }[power.profile] || 'Balanced';
+    return `${head}<div class="today"><div><div class="big">${S.esc(S.time(d))}</div><div class="when">${S.esc(S.date(d))}</div></div>
+      <div class="list"><span>${S.icon(n.icon)}${S.esc(n.text.slice(0, 22))}</span><span>${S.icon('bolt')}${prof}</span>
+      ${timer.state === 'running' || timer.state === 'paused' ? `<span>${S.icon('clock')}${S.esc((timer.label || 'Timer').slice(0, 22))}</span>` : ''}
+      <span>${S.icon('chip')}${jobs ? `${jobs} AI job${jobs > 1 ? 's' : ''} running` : 'No AI jobs running'}</span></div></div>`;
   }
-  async function renderPeek() {
-    const body = await peekBody();
-    const tabs = ['today', 'memory'].map(t => `<button data-tab="${t}" class="${t === peekTab ? 'on' : ''}">${t === 'today' ? 'Today' : 'Memory'}</button>`).join('');
-    $('#peek').innerHTML = `<div class="ptabs">${tabs}</div><div class="pbody">${body}</div>`;
-    $('#peek').querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', e => {
-      e.stopPropagation();  // a tab click must not open Control Center
-      peekTab = b.dataset.tab;
-      renderPeek();
-    }));
+  async function peek(again) {
+    const html = await peekHtml();
+    if (again ? mode !== 'peek' : mode !== 'compact' || card) return;
+    $('#peek').innerHTML = html;
+    show('peek', 470);
   }
-  async function showPeek() {
-    if (mode !== 'compact') return;
-    await renderPeek();
-    surface(true, PEEK.w, PEEK.h);  // the surface hugs the open card, so little of the app is covered
-    setTimeout(() => { setSize(PEEK.w, PEEK.h); show('peek'); }, 30);
-  }
-  setInterval(() => { if (mode === 'peek' && peekTab === 'memory') renderPeek(); }, 3000);
-  island.addEventListener('mouseenter', () => {
-    clearTimeout(peekTimer);
-    if (mode === 'compact') peekTimer = setTimeout(showPeek, 260);
-  });
-  island.addEventListener('mouseleave', () => {
-    clearTimeout(peekTimer);
-    if (mode === 'peek') peekTimer = setTimeout(() => { if (mode === 'peek') show('compact'); }, 320);
-  });
+  setInterval(() => { if (mode === 'peek' && tab === 'memory') peek(true); }, 3000);
 
-  island.addEventListener('click', () => {
+  S.on('mouse-came', () => { clearTimeout(peekTimer); if (mode === 'note') holdNote(60000); else if (mode === 'compact' && !card) peekTimer = setTimeout(peek, 280); });
+  S.on('mouse-left', () => { clearTimeout(peekTimer); if (mode === 'note') holdNote(2500); else if (mode === 'peek') peekTimer = setTimeout(() => { if (mode === 'peek') show('compact'); }, 300); });
+  document.body.addEventListener('click', e => {
     clearTimeout(peekTimer);
+    const t = e.target.closest('[data-tab]'), act = e.target.closest('[data-act]');
+    if (t) { tab = t.dataset.tab; peek(true); return; }
     if (mode === 'note') {
-      S.send('notifications.dismiss', { id: $('#note')._id });
+      const id = note.n.id;
+      if (act) S.call('notifications.action', { id, key: act.dataset.act }).catch(err => S.send('notifications.dismiss', { id }));
+      else S.send('notifications.dismiss', { id });
       show('compact'); return;
     }
-    const r = island.getBoundingClientRect();
-    const scr = S.ctx.screen || { width: innerWidth };
-    const ox = (scr.width - innerWidth) / 2;
-    S.send('shell.open', { panel: 'control', data: { from: { left: r.left + ox, top: r.top, width: r.width, height: r.height } } });
+    const clock = e.target.closest('#tick'); show('compact');
+    if (clock) { Shell.launch('clock', null, 'timer'); return; }
+    S.send('shell.open', { panel: 'control', data: { from: 'island' } });
   });
 
-  /* ---------- data ---------- */
-  async function refreshNet() {
-    if (idle) return;
-    try { net = await S.call('net.status'); } catch (e) { }
-    renderCompact();
-  }
-  async function refreshPower() {
-    try { power = await S.call('power.get'); } catch (e) { }
-    renderCompact();
-  }
-
-  let hintTimer = null;
-  S.on('hint', d => {
-    clearTimeout(hintTimer);
-    if (mode === 'note' || mode === 'osd') return;
-    if (!d.text) { hintTimer = setTimeout(() => { if (mode === 'hint') show('compact'); }, 250); return; }
-    $('#osd').innerHTML = `${S.icon('apps')}<b style="white-space:nowrap">${S.esc(d.text)}</b>`;
-    mode = 'hint';
-    ['compact', 'note'].forEach(m => $('#' + m).classList.remove('on'));
-    $('#compact').classList.add('off'); $('#osd').classList.add('on');
-    setSize(Math.max(150, 60 + d.text.length * 9), 38);
-    hintTimer = setTimeout(() => { if (mode === 'hint') show('compact'); }, 2500);
+  /* ---------- events ---------- */
+  S.on('net', n => { net = n; compact(); });
+  S.on('status', st => { if (st.power) power = Object.assign({}, power, st.power); compact(); });
+  S.on('notification', n => { if (!S.settings.island || S.settings.island.notifications !== false) message(n); });
+  S.on('notification-closed', id => { queue = queue.filter(n => n.id !== id); if (mode === 'note' && note.n.id === id) show('compact'); });
+  S.on('osd', d => osd(d.kind));
+  S.on('overlay-state', st => {
+    card = st.panel;
+    if (!card) { if (mode === 'compact' && queue.length) show('compact'); return; }
+    clearTimeout(peekTimer);
+    if (mode === 'note') makeRoom(); else if (mode === 'peek') show('compact');
   });
-  S.on('notification', n => { if (!S.settings.island || S.settings.island.notifications !== false) showNote(n); });
-  S.on('osd', d => showOsd(d.kind));
-  S.on('status', st => { if (st.power) power = Object.assign({}, power, st.power); renderCompact(); });
-  S.on('settings', renderCompact);
-  S.on('idle', v => { idle = v; if (!v) refreshNet(); });
-  S.on('overlay-state', st => { island.style.opacity = st.panel === 'control' ? '0' : '1'; });
-
-  S.on('dim', d => document.body.classList.toggle('dimmed', !!d.on));
+  S.on('idle', v => { idle = v; if (!v) { compact(); tick(); } });
+  let seconds = null;
+  function everySecond() {
+    clearInterval(seconds); seconds = null;
+    if (S.settings.island && S.settings.island.seconds) seconds = setInterval(() => { if (!idle && mode === 'compact') $('#time').textContent = S.time(new Date(), true); }, 1000);
+  }
+  S.on('settings', () => { everySecond(); compact(); });
+  const again = () => { last = ''; compact(); };  // the shell wants to know its shape once more
+  S.on('rail', again); window.addEventListener('resize', again);
 
   (async function init() {
-    try { Object.assign(Shell.status, (await S.call('shell.state')).status || {}); } catch (e) { }
-    renderCompact();
-    S.spring(island, { y: -60, scale: .6, opacity: 0 }, { y: 0, scale: 1, opacity: 1 }, { damping: .5, delay: 150 })
-      .then(() => { island.style.transform = ''; input(); alignGlass(); });
-    const sec = S.settings.island && S.settings.island.seconds;
-    if (sec) setInterval(() => { if (!idle && mode === 'compact') $('#time').textContent = S.time(new Date(), true); }, 1000);
-    S.everyMinute(() => { if (mode === 'compact') renderCompact(); });
-    refreshNet(); setInterval(refreshNet, 30000);
-    refreshPower();
+    const st = await Shell.loadState();
+    net = st.net || {};
+    try { power = await S.call('power.get'); } catch (e) { }
+    try { timer = await S.call('timer.get'); ends = performance.now() + timer.left * 1000; } catch (e) { }
+    if (document.fonts && document.fonts.ready) await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1200))]);
+    everySecond();
+    now = { w: 60, h: TAPE }; tick();
+    S.everyMinute(() => { if (!idle) compact(); });
     S.send('shell.ready');
   })();
 })();

@@ -3,7 +3,8 @@
 
 Auto-update refuses an update whose files don't match, and auto-repair uses it to find and
 restore damaged files. Run before every commit that changes layer/ (CI checks it).
-Usage: python3 tools/make_manifest.py [layer_dir]   |   --check to only verify
+Usage: python3 tools/make_manifest.py [layer_dir]   |   --check to only verify   |   --ready to list ready-made code too
+(the copy inside a system image has it: see os/pkgs/layer.nix)
 """
 import hashlib
 import json
@@ -14,14 +15,14 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 SKIP_DIRS = {"__pycache__", ".pytest_cache"}
 
 
-def build(layer):
+def build(layer, ready=False):
     files = {}
     for base, dirs, names in os.walk(layer):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+        dirs[:] = sorted(d for d in dirs if ready or d not in SKIP_DIRS)
         for name in sorted(names):
             if name == "MANIFEST.json" and base == layer:
                 continue
-            if name.endswith((".pyc", ".pyo")):
+            if name.endswith((".pyc", ".pyo")) and not ready:
                 continue
             full = os.path.join(base, name)
             rel = os.path.relpath(full, layer)
@@ -35,7 +36,7 @@ def build(layer):
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     layer = os.path.abspath(args[0] if args else os.path.join(ROOT, "layer"))
-    manifest = build(layer)
+    manifest = build(layer, "--ready" in sys.argv)
     path = os.path.join(layer, "MANIFEST.json")
     if "--check" in sys.argv:
         try:

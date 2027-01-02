@@ -1,3 +1,4 @@
-/* Claude app window: hide browser chrome so it feels like an app. */
-#TabsToolbar, #nav-bar, #PersonalToolbar, #sidebar-box { visibility: collapse !important; }
-#navigator-toolbox { border: 0 !important; }
+/* The Claude window: no browser bars, so it feels like an app. The window manager draws its title bar
+   (made by tools/make_look.py). */
+#TabsToolbar, #nav-bar, #PersonalToolbar, #sidebar-box, #toolbar-menubar { visibility: collapse !important; }
+#navigator-toolbox { border: 0 !important; min-height: 0 !important; }

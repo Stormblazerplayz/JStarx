@@ -1,0 +1,259 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- JStarx window manager settings for the X11 desktops: the Jetson carrier board (os-22) and JetPack (this file
+     is the same as jetpack/files/openbox/rc.xml). The keys match the Wayland desktop (os/config/labwc/rc.xml).
+     Our own apps draw their title bar themselves; openbox draws it for the others (Terminal, Claude). -->
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <resistance>
+    <strength>10</strength>
+    <screen_edge_strength>20</screen_edge_strength>
+  </resistance>
+  <focus>
+    <focusNew>yes</focusNew>
+    <followMouse>no</followMouse>
+    <raiseOnFocus>yes</raiseOnFocus>
+  </focus>
+  <placement>
+    <policy>Smart</policy>
+  </placement>
+  <theme>
+    <!-- layer/starx/look.py points this name to the theme for white or for night paper -->
+    <name>JStarx</name>
+    <titleLayout>LIMC</titleLayout>
+    <keepBorder>yes</keepBorder>
+    <animateIconify>no</animateIconify>
+    <font place="ActiveWindow"><name>Barlow Semi Condensed</name><size>15</size><weight>Bold</weight></font>
+    <font place="InactiveWindow"><name>Barlow Semi Condensed</name><size>15</size><weight>Bold</weight></font>
+    <font place="MenuHeader"><name>Barlow Semi Condensed</name><size>13</size><weight>Bold</weight></font>
+    <font place="MenuItem"><name>Barlow Semi Condensed</name><size>13</size></font>
+    <font place="ActiveOnScreenDisplay"><name>Barlow Semi Condensed</name><size>14</size><weight>Bold</weight></font>
+    <font place="InactiveOnScreenDisplay"><name>Barlow Semi Condensed</name><size>14</size></font>
+  </theme>
+  <desktops>
+    <number>1</number>
+    <firstdesk>1</firstdesk>
+    <names>
+      <name>JStarx</name>
+    </names>
+  </desktops>
+  <applications>
+    <!-- Apps open full screen, beside the tool rail; the Dynamic Island floats over them. Made small, they lie in the
+         middle of the desk, clear of the island. -->
+    <application type="normal" class="*">
+      <position force="no"><x>center</x><y>center</y></position>
+      <maximized>yes</maximized>
+    </application>
+    <!-- the layer for cards (start, controls, every tool) finds its own place beside the rail -->
+    <application title="starx-overlay">
+      <maximized>no</maximized>
+      <decor>no</decor>
+    </application>
+  </applications>
+  <keyboard>
+    <keybind key="W-space">
+      <action name="Execute"><command>starx-ctl spark</command></action>
+    </keybind>
+    <keybind key="W-s">
+      <action name="Execute"><command>starx-ctl start</command></action>
+    </keybind>
+    <keybind key="W-a">
+      <action name="Execute"><command>starx-ctl launchpad</command></action>
+    </keybind>
+    <keybind key="W-c">
+      <action name="Execute"><command>starx-ctl control</command></action>
+    </keybind>
+    <keybind key="W-p">
+      <action name="Execute"><command>starx-ctl power</command></action>
+    </keybind>
+    <keybind key="W-e">
+      <action name="Execute"><command>starx-ctl launch settings</command></action>
+    </keybind>
+    <keybind key="W-b">
+      <action name="Execute"><command>starx-ctl launch firefox</command></action>
+    </keybind>
+    <keybind key="W-Return">
+      <action name="Execute"><command>starx-ctl launch terminal</command></action>
+    </keybind>
+    <keybind key="W-q">
+      <action name="Close"/>
+    </keybind>
+    <keybind key="A-F4">
+      <action name="Close"/>
+    </keybind>
+    <keybind key="A-Tab">
+      <action name="NextWindow">
+        <finalactions>
+          <action name="Focus"/>
+          <action name="Raise"/>
+        </finalactions>
+      </action>
+    </keybind>
+    <keybind key="A-S-Tab">
+      <action name="PreviousWindow">
+        <finalactions>
+          <action name="Focus"/>
+          <action name="Raise"/>
+        </finalactions>
+      </action>
+    </keybind>
+    <keybind key="W-Up">
+      <action name="ToggleMaximize"/>
+    </keybind>
+    <keybind key="W-Down">
+      <action name="Iconify"/>
+    </keybind>
+    <!-- Two windows side by side, under the island -->
+    <keybind key="W-Left">
+      <action name="Unmaximize"/>
+      <action name="MoveResizeTo"><x>0</x><y>-0</y><width>50%</width><height>95%</height></action>
+    </keybind>
+    <keybind key="W-Right">
+      <action name="Unmaximize"/>
+      <action name="MoveResizeTo"><x>-0</x><y>-0</y><width>50%</width><height>95%</height></action>
+    </keybind>
+    <keybind key="XF86AudioRaiseVolume">
+      <action name="Execute"><command>sh -c 'pactl set-sink-volume @DEFAULT_SINK@ +5%; starx-ctl osd volume'</command></action>
+    </keybind>
+    <keybind key="XF86AudioLowerVolume">
+      <action name="Execute"><command>sh -c 'pactl set-sink-volume @DEFAULT_SINK@ -5%; starx-ctl osd volume'</command></action>
+    </keybind>
+    <keybind key="XF86AudioMute">
+      <action name="Execute"><command>sh -c 'pactl set-sink-mute @DEFAULT_SINK@ toggle; starx-ctl osd volume'</command></action>
+    </keybind>
+    <keybind key="Print">
+      <action name="Execute"><command>sh -c 'mkdir -p ~/Pictures; f=~/Pictures/Screenshot-$(date +%Y%m%d-%H%M%S).png; scrot "$f" &amp;&amp; starx-ctl notify "{\"summary\": \"Screenshot saved\", \"body\": \"In your Pictures folder\", \"icon\": \"display\"}"'</command></action>
+    </keybind>
+  </keyboard>
+  <mouse>
+    <!-- Without these contexts openbox does nothing at all with the mouse: no button on a title bar would work -->
+    <dragThreshold>8</dragThreshold>
+    <doubleClickTime>400</doubleClickTime>
+    <context name="Frame">
+      <mousebind button="A-Left" action="Press">
+        <action name="Focus"/>
+        <action name="Raise"/>
+      </mousebind>
+      <mousebind button="A-Left" action="Drag">
+        <action name="If">
+          <maximized>yes</maximized>
+          <then>
+            <action name="Unmaximize"/>
+            <action name="MoveResizeTo"><x>center</x><y>center</y><width>75%</width><height>75%</height></action>
+          </then>
+        </action>
+        <action name="Move"/>
+      </mousebind>
+      <mousebind button="A-Right" action="Press">
+        <action name="Focus"/>
+        <action name="Raise"/>
+      </mousebind>
+      <mousebind button="A-Right" action="Drag">
+        <action name="Resize"/>
+      </mousebind>
+    </context>
+    <context name="Titlebar">
+      <!-- openbox cannot move a full window: pulled down by its bar, it first becomes a window of three quarters -->
+      <mousebind button="Left" action="Drag">
+        <action name="If">
+          <maximized>yes</maximized>
+          <then>
+            <action name="Unmaximize"/>
+            <action name="MoveResizeTo"><x>center</x><y>0</y><width>75%</width><height>75%</height></action>
+          </then>
+        </action>
+        <action name="Move"/>
+      </mousebind>
+      <mousebind button="Left" action="DoubleClick">
+        <action name="ToggleMaximize"/>
+      </mousebind>
+    </context>
+    <context name="Titlebar Top Right Bottom Left TLCorner TRCorner BRCorner BLCorner">
+      <mousebind button="Left" action="Press">
+        <action name="Focus"/>
+        <action name="Raise"/>
+      </mousebind>
+      <mousebind button="Right" action="Press">
+        <action name="Focus"/>
+        <action name="Raise"/>
+        <action name="ShowMenu"><menu>client-menu</menu></action>
+      </mousebind>
+    </context>
+    <context name="Top">
+      <mousebind button="Left" action="Drag">
+        <action name="Resize"><edge>top</edge></action>
+      </mousebind>
+    </context>
+    <context name="Left">
+      <mousebind button="Left" action="Drag">
+        <action name="Resize"><edge>left</edge></action>
+      </mousebind>
+    </context>
+    <context name="Right">
+      <mousebind button="Left" action="Drag">
+        <action name="Resize"><edge>right</edge></action>
+      </mousebind>
+    </context>
+    <context name="Bottom">
+      <mousebind button="Left" action="Drag">
+        <action name="Resize"><edge>bottom</edge></action>
+      </mousebind>
+    </context>
+    <context name="TLCorner TRCorner BRCorner BLCorner">
+      <mousebind button="Left" action="Drag">
+        <action name="Resize"/>
+      </mousebind>
+    </context>
+    <!-- a click on the desk gives it the keyboard: for its to-do note, and to find a tool by typing its name -->
+    <context name="Desktop">
+      <mousebind button="Left" action="Press">
+        <action name="Focus"/>
+      </mousebind>
+      <mousebind button="Right" action="Press">
+        <action name="Focus"/>
+      </mousebind>
+    </context>
+    <context name="Client">
+      <mousebind button="Left" action="Press">
+        <action name="Focus"/>
+        <action name="Raise"/>
+      </mousebind>
+      <mousebind button="Middle" action="Press">
+        <action name="Focus"/>
+        <action name="Raise"/>
+      </mousebind>
+      <mousebind button="Right" action="Press">
+        <action name="Focus"/>
+        <action name="Raise"/>
+      </mousebind>
+    </context>
+    <context name="Icon">
+      <mousebind button="Left" action="Press">
+        <action name="Focus"/>
+        <action name="Raise"/>
+        <action name="ShowMenu"><menu>client-menu</menu></action>
+      </mousebind>
+    </context>
+    <context name="Iconify">
+      <mousebind button="Left" action="Click">
+        <action name="Iconify"/>
+      </mousebind>
+    </context>
+    <context name="Maximize">
+      <mousebind button="Left" action="Press">
+        <action name="Focus"/>
+        <action name="Raise"/>
+      </mousebind>
+      <mousebind button="Left" action="Click">
+        <action name="ToggleMaximize"/>
+      </mousebind>
+    </context>
+    <context name="Close">
+      <mousebind button="Left" action="Press">
+        <action name="Focus"/>
+        <action name="Raise"/>
+      </mousebind>
+      <mousebind button="Left" action="Click">
+        <action name="Close"/>
+      </mousebind>
+    </context>
+  </mouse>
+</openbox_config>

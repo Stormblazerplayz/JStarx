@@ -1,23 +1,67 @@
-<!doctype html><html><head><meta charset="utf-8"><title>Star Calc</title>
-<script>document.write(`<link rel="stylesheet" href="${STARX_CONTEXT.web}/common/theme.css"><link rel="stylesheet" href="${STARX_CONTEXT.web}/apps/app.css"><script src="${STARX_CONTEXT.web}/common/starx.js"><\/script>`);</script>
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Star Calc</title>
+<script>document.write(`<link rel="stylesheet" href="${STARX_CONTEXT.web}/common/theme.css"><link rel="stylesheet" href="${STARX_CONTEXT.web}/apps/app.css"><script src="${STARX_CONTEXT.web}/common/starx.js"><\/script><script src="${STARX_CONTEXT.web}/common/art.js"><\/script>`);</script>
 <style>
- body{display:grid;place-items:center} .calc{width:360px;padding:22px;border-radius:30px}
- #disp{font:300 48px var(--font);text-align:right;padding:8px 6px 0;min-height:66px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
- #expr{text-align:right;color:var(--text-3);min-height:22px;padding:0 6px;font-size:15px}
- .keys{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
- .keys button{height:62px;border-radius:20px;font-size:22px;font-weight:600;background:rgba(255,255,255,.09);box-shadow:inset 0 1px 0 rgba(255,255,255,.15);transition:transform .3s var(--spring)}
- .keys button:active{transform:scale(.9)} .keys .op{background:linear-gradient(135deg,#9D4EDD,#5A189A)} .keys .eq{background:linear-gradient(135deg,#FFB347,#F25C05);color:#1a0a00} .keys .z{grid-column:span 2}
-</style></head><body>
-<div class="calc glass strong fixed-bg"><div id="expr"></div><div id="disp">0</div><div class="keys" id="keys"></div></div>
-<script>
-(function(){
- const S=StarX,$=S.$; let expr='';
- const K=[['C',''],['(',''],[')',''],['÷','op'],['7',''],['8',''],['9',''],['×','op'],['4',''],['5',''],['6',''],['−','op'],['1',''],['2',''],['3',''],['+','op'],['0','z'],['.',''],['=','eq']];
- $('#keys').innerHTML=K.map(([k,c])=>`<button class="${c}" data-k="${k}">${k}</button>`).join('');
- function show(v){ $('#disp').textContent=v; }
- function calc(){ const js=expr.replace(/×/g,'*').replace(/÷/g,'/').replace(/−/g,'-'); if(!/^[0-9+\-*/().\s]+$/.test(js)) return 'Error'; try{ const r=Function('"use strict";return ('+js+')')(); return Number.isFinite(r)?String(+r.toFixed(10)):'Error'; }catch(e){ return 'Error'; } }
- function press(k){ if(k==='C'){expr='';show('0');$('#expr').textContent='';return;} if(k==='='){ const r=calc(); $('#expr').textContent=expr+' ='; show(r); S.spring($('#disp'),{scale:1.12},{scale:1}); expr=r==='Error'?'':r; return;} expr+=k; show(expr); }
- $('#keys').onclick=e=>{ const b=e.target.closest('button'); if(b) press(b.dataset.k); };
- document.onkeydown=e=>{ const m={'*':'×','/':'÷','-':'−','Enter':'=','Escape':'C','Backspace':'BS'}; let k=m[e.key]||e.key; if(k==='BS'){expr=expr.slice(0,-1);show(expr||'0');return;} if(/^[0-9+().=C×÷−]$/.test(k)) press(k); };
-})();
-</script></body></html>
+  /* a printing calculator on the desk: the strip comes out of its left side, line by line */
+  body { overflow: hidden; }
+  #mat { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  main { position: absolute; left: 50%; bottom: max(1.4rem, calc(50vh - 22rem)); width: 57rem; margin-left: -28.5rem; display: flex; align-items: flex-end; --key: min(4.5rem, 9vh); }
+  .printer { position: relative; z-index: 2; width: 24rem; height: 9.5rem; padding: 2.6rem 1.6rem 0; background: #2459b3; border: 3px solid #14181a; border-right: 0; box-shadow: 12px 12px 0 rgba(6, 20, 18, .42); color: #fff; }
+  .printer::before { content: ""; position: absolute; left: 1.6rem; right: 1.6rem; top: .8rem; height: .85rem; background: #14181a; }
+  .printer .row { justify-content: space-between; align-items: flex-start; }
+  .printer p { max-width: 11rem; line-height: 1.3; }
+  .printer .btn { background: #fbfbf7; color: #14181a; border-color: #14181a; }
+  .printer .btn:hover { background: var(--mark); color: var(--on-mark); }
+  .printer .btn:disabled { background: #2459b3; color: #dce7fa; border-color: #14181a; }
+  .machine { position: relative; z-index: 2; flex: 1; padding: 1.5rem 1.5rem 1.7rem; background: #2f6fd6; border: 3px solid #14181a; box-shadow: 12px 12px 0 rgba(6, 20, 18, .42); }
+
+  .roll { position: absolute; z-index: 1; left: 2.4rem; width: 19.2rem; bottom: 8.3rem; max-height: calc(100vh - max(1.4rem, 50vh - 22rem) - 8.3rem - 1rem); display: flex; flex-direction: column; background: #fbfbf7; color: #14181a; border: 2px solid #14181a; border-width: 0 2px; }
+  .roll::before { content: ""; flex: none; height: .8rem; margin: -.8rem -2px 0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='13'%3E%3Cpath d='M0 13L8 1.500L16 13' fill='%23fbfbf7' stroke='%2314181a' stroke-width='2'/%3E%3C/svg%3E") 0 0 / 1rem .8rem round; }
+  #lines { flex: 1; min-height: 4.5rem; overflow-y: auto; overflow-x: hidden; margin: 0; padding: .3rem 0 1.4rem; list-style: none; }
+  #lines::-webkit-scrollbar-thumb { border-color: #fbfbf7; background: #596163; }
+  #lines button { display: block; width: 100%; padding: .4rem 1rem .5rem; text-align: right; font-family: var(--mono); }
+  #lines button:hover { background: #ffc52e; }
+  #lines span { display: block; color: #596163; font-size: 1rem; line-height: 1.35; overflow-wrap: anywhere; }
+  #lines button:hover span { color: #14181a; }
+  #lines b { display: block; font-size: 1.35rem; line-height: 1.25; overflow-wrap: anywhere; }
+
+  .lcd { height: 8.4rem; padding: .7rem 1rem .6rem; background: #dfe6d6; color: #14181a; border: 3px solid #14181a; text-align: right; font-family: var(--mono); overflow: hidden; }
+  #sum { height: 2.1rem; font-size: 1.35rem; line-height: 2.1rem; white-space: nowrap; overflow: hidden; direction: rtl; }
+  #sum bdi { direction: ltr; }
+  #out { width: 100%; height: 4.6rem; font: 700 3.2rem/4.6rem var(--mono); letter-spacing: -.03em; white-space: nowrap; text-align: right; color: inherit; overflow: hidden; }
+  #out.soon { color: #6d766c; }
+  #out.oops { font: 600 1.5rem/4.6rem var(--sans); letter-spacing: 0; color: #a3271a; }
+  #keys { display: grid; grid-template-columns: repeat(5, 1fr); gap: .65rem; margin-top: 1.3rem; }
+  #keys button { height: var(--key); display: grid; place-items: center; background: #fbfbf7; color: #14181a; border: 3px solid #14181a; box-shadow: 0 5px 0 #14181a; font-size: 1.75rem; font-weight: 700; line-height: 1; }
+  #keys button:hover { background: #fff3cf; }
+  #keys button:active, #keys button.down { transform: translateY(5px); box-shadow: none; }
+  #keys .side { background: #cfd3d5; font-size: 2.15rem; }
+  #keys .side:hover { background: #e3e6e7; }
+  #keys .word { font-size: 1.2rem; }
+  #keys .stop { background: #d6402b; color: #fff; }
+  #keys .stop:hover { background: #b93321; }
+  #keys .is { background: #ffc52e; }
+  #keys .is:hover { background: #ffd668; }
+  #keys .ico { width: 1.9rem; height: 1.9rem; }
+  :root[data-wide="no"] main { width: 52rem; margin-left: -26rem; }
+  :root[data-wide="no"] .printer { width: 21rem; }
+  :root[data-wide="no"] .roll { left: 1.8rem; width: 17.4rem; }
+</style>
+</head>
+<body>
+<canvas id="mat"></canvas>
+<main>
+  <section class="roll" aria-label="Paper strip"><ol id="lines"></ol></section>
+  <section class="printer"><div class="row"><p id="hint"></p><button class="btn" id="tear">Tear off</button></div></section>
+  <section class="machine">
+    <div class="lcd"><div id="sum"><bdi></bdi></div><button id="out" title="Copy this number">0</button></div>
+    <div id="keys"></div>
+  </section>
+</main>
+<script src="sums.js"></script>
+<script src="calc.js"></script>
+</body>
+</html>

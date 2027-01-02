@@ -13,10 +13,11 @@ import shutil
 import tarfile
 import tempfile
 import time
+import urllib.error
 import urllib.request
 
 from . import layers
-from .common import REPO, STATE, log, merge_status, read_json, status, version_tuple, write_json
+from .common import REPO, STATE, Busy, log, merge_status, no_internet, only_one, read_json, status, version_tuple, write_json
 
 CONFIG = os.path.join(STATE, "update-config.json")
 MAX_DOWNLOAD = 300 * 1024 * 1024
@@ -71,11 +72,18 @@ def check():
     try:
         remote = remote_version(c["branch"])
     except Exception as e:
-        return _publish(state="error", message=f"Could not reach GitHub ({e.__class__.__name__})", checked=time.time())
+        return _trouble(e)
     cur = current_info()
     newer = version_tuple(remote.get("version", "0")) > version_tuple(cur["version"])
     return _publish(state="available" if newer else "up-to-date", available=remote.get("version") if newer else None,
                     remote_notes=remote.get("notes", []), checked=time.time(), message="")
+
+
+def _trouble(e):
+    """Say what went wrong. No internet is not a fault: the timer looks again in some hours."""
+    if no_internet(e):
+        return _publish(state="offline", message="There is no internet right now. JStarx looks again later")
+    return _publish(state="error", message=f"GitHub did not answer (error {e.code})" if isinstance(e, urllib.error.HTTPError) else str(e)[:300])
 
 
 def _download(branch, dest_dir):
@@ -124,8 +132,17 @@ def extract_layer(fileobj, dest_dir):
     return dest_dir
 
 
+def _alone():
+    return only_one("update", "an update is being installed already")
+
+
 def apply(source_dir=None):
     """Install the newest layer. source_dir lets tests (and USB updates) skip the download."""
+    with _alone():
+        return _apply(source_dir)
+
+
+def _apply(source_dir):
     c = config()
     st = layers.state()
     tmp = tempfile.mkdtemp(prefix="jstarx-update-", dir=STATE)
@@ -153,14 +170,20 @@ def apply(source_dir=None):
         log("updated to", new_info["version"], "in slot", slot)
         return _publish(state="updated", version=new_info["version"], available=None, progress=100, message="Restart the desktop to finish")
     except Exception as e:
-        st["history"].append({"version": "?", "time": time.time(), "ok": False, "note": str(e)[:200]})
-        layers.save_state(st)
-        return _publish(state="error", message=str(e)[:300])
+        if not no_internet(e):
+            st["history"].append({"version": "?", "time": time.time(), "ok": False, "note": str(e)[:200]})
+            layers.save_state(st)
+        return _trouble(e)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
 def rollback(reason="You chose to undo the update"):
+    with _alone():
+        return _rollback(reason)
+
+
+def _rollback(reason):
     st = layers.state()
     prev = st.get("previous") or "factory"
     if prev != "factory" and not os.path.isdir(layers.slot_path(prev)):
@@ -182,11 +205,21 @@ def auto():
     """Timer entry point: check, and install if allowed (the JStarx layer, then the whole system)."""
     layers.ensure_initialized()
     c = config()
-    res = check()
-    if c["auto"] and res.get("state") == "available":
-        res = apply()
+    if os.environ.get("JSTARX_LAYER_FIXED") == "1":
+        res = {"state": "with-system"}  # the Jetson board image runs the JStarx that is built into its system
+    else:
+        try:
+            res = check()
+            if c["auto"] and res.get("state") == "available":
+                res = apply()
+        except Busy:
+            res = {"state": "installing"}  # somebody pressed the button before the timer came
     if c["auto"]:
-        from . import sysupdate
+        from . import repair, sysupdate
+        try:
+            repair.mend()
+        except Exception as e:
+            log("mending the desk failed:", e)
         try:
             res = dict(res, system=sysupdate.auto())
         except Exception as e:

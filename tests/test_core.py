@@ -3,13 +3,16 @@
 Run: python3 -m pytest -q tests
 """
 import importlib
+import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
+import types
 
 import pytest
 
@@ -49,11 +52,11 @@ def test_settings_repairs_corrupt_file(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     settings = fresh("starx.settings")
     s = settings.Settings()
-    s.set("appearance.wallpaper", "aurora")
+    s.set("appearance.mat", "blueprint")
     path = tmp_path / "jstarx" / "settings.json"
     path.write_text("{ this is not json")  # damage the file
     s2 = settings.Settings()
-    assert s2.get("appearance.wallpaper") == "aurora"  # restored from the backup
+    assert s2.get("appearance.mat") == "blueprint"  # restored from the backup
     assert any("backup" in f for f in s2.fixes)
 
 
@@ -62,15 +65,15 @@ def test_settings_fixes_bad_values(tmp_path, monkeypatch):
     settings = fresh("starx.settings")
     (tmp_path / "jstarx").mkdir()
     (tmp_path / "jstarx" / "settings.json").write_text(json.dumps(
-        {"appearance": {"wallpaper": "does-not-exist", "bounce": 7}, "dock": {"size": "huge", "pinned": "x"}, "junk": 1}))
+        {"appearance": {"mat": "does-not-exist", "bounce": 7}, "dock": {"size": "huge", "pinned": "x"}, "junk": 1}))
     s = settings.Settings()
-    assert s.get("appearance.wallpaper") == "nebula"
+    assert s.get("appearance.mat") == "mat"
     assert s.get("appearance.bounce") == 1.0
     assert s.get("dock.size") == 54
     assert s.get("dock.pinned") == settings.DEFAULTS["dock"]["pinned"]
     assert "junk" not in s.get()
     with pytest.raises(ValueError):
-        s.set("appearance.glass", "sparkly")
+        s.set("appearance.marker", "sparkly")
 
 
 def test_home_layout_repair(tmp_path, monkeypatch):
@@ -122,6 +125,137 @@ def test_update_refuses_tampered_files(sysroot):
     assert layers.current_slot() == "factory"
 
 
+def test_a_new_desk_gets_ready_made_code_that_follows_its_programs(sysroot):
+    """Python made its code for the desk again at every start of an app. Now it lies next to the programs, and it may never
+    be used for a program that was repaired or replaced since."""
+    updater = fresh("jstarx_core.updater")
+    layers = sys.modules["jstarx_core.layers"]
+    layers.ensure_initialized()
+    new = make_update(os.environ["JSTARX_FACTORY_LAYER"], sysroot / "new", "9.0.0")
+    (new / "starx" / "__pycache__").mkdir()
+    (new / "starx" / "__pycache__" / "left-behind.pyc").write_bytes(b"from another computer")
+    assert updater.apply(source_dir=str(new))["state"] == "updated"
+    programs = os.path.join(layers.slot_path("a"), "starx")
+    for name in os.listdir(programs):
+        if name.endswith(".py"):
+            with open(importlib.util.cache_from_source(os.path.join(programs, name)), "rb") as f:
+                head = f.read(8)
+            assert head[:4] == importlib.util.MAGIC_NUMBER and head[4:] == b"\3\0\0\0", name  # 3: look at the program first
+    assert not os.path.exists(os.path.join(programs, "__pycache__", "left-behind.pyc"))
+    with open(os.path.join(programs, "paths.py"), "a") as f:
+        f.write("\nNEW = 'the new program'\n")
+    said = subprocess.run([sys.executable, "-c", "from starx import paths; print(paths.NEW)"], capture_output=True, text=True,
+                          env=dict(os.environ, PYTHONPATH=os.path.dirname(programs)))
+    assert said.stdout.strip() == "the new program", said.stderr
+
+
+def test_the_person_at_the_desk_can_open_a_new_desk(sysroot):
+    """A download lands in a folder that only root can open, and the copy of it was just as closed: the session then used the
+    built-in desk, while the updater said that the new one is installed."""
+    layers, repair, updater = fresh("jstarx_core.layers"), importlib.import_module("jstarx_core.repair"), importlib.import_module("jstarx_core.updater")
+    layers.ensure_initialized()
+    new = make_update(os.environ["JSTARX_FACTORY_LAYER"], sysroot / "new", "9.0.0")
+    os.chmod(new, 0o700)
+    assert updater.apply(source_dir=str(new))["state"] == "updated"
+    slot = layers.slot_path("a")
+    assert os.stat(slot).st_mode & 0o777 == 0o755
+    for base, dirs, names in os.walk(slot):
+        for name in dirs + names:
+            mode = os.stat(os.path.join(base, name)).st_mode
+            assert mode & 0o044 == 0o044 and (name not in dirs or mode & 0o055 == 0o055), name
+    # one that an older version of the updater left behind: closed, and without ready-made code
+    os.chmod(slot, 0o700)
+    shutil.rmtree(os.path.join(slot, "starx", "__pycache__"))
+    shutil.copy(new / "MANIFEST.json", os.path.join(slot, "MANIFEST.json"))
+    assert repair.quick()["state"] == "healthy" and layers.current_slot() == "a"
+    assert os.stat(slot).st_mode & 0o777 == 0o755 and os.listdir(os.path.join(slot, "starx", "__pycache__"))
+
+
+@pytest.mark.parametrize("python", ["3.7 or newer", "3.6 of JetPack"])
+def test_damaged_ready_made_code_of_a_new_desk_is_made_again(sysroot, monkeypatch, python):
+    layers, repair, updater = fresh("jstarx_core.layers"), importlib.import_module("jstarx_core.repair"), importlib.import_module("jstarx_core.updater")
+    if "3.6" in python:  # that one only looks at the date of the program
+        monkeypatch.setattr(layers, "py_compile", types.SimpleNamespace())
+        monkeypatch.delenv("SOURCE_DATE_EPOCH", raising=False)
+    layers.ensure_initialized()
+    updater.apply(source_dir=str(make_update(os.environ["JSTARX_FACTORY_LAYER"], sysroot / "new", "9.0.0")))
+    slot = layers.slot_path("a")
+    ready = [f for f in json.load(open(os.path.join(slot, "MANIFEST.json")))["files"] if f.endswith(".pyc")]
+    assert len(ready) == len([f for f in os.listdir(os.path.join(slot, "starx")) if f.endswith(".py")]) and layers.verify(slot) == (True, [])
+    with open(os.path.join(slot, ready[0]), "r+b") as f:
+        good = f.read(44)
+        f.seek(40)
+        f.write(b"\0\0\0\0")
+    os.remove(os.path.join(slot, ready[1]))
+    assert sorted(layers.verify(slot)[1]) == sorted([(ready[0], "damaged"), (ready[1], "missing")])
+    rep = repair.quick()
+    assert rep["state"] == "healthy" and sorted(rep["fixed"]) == sorted(f"Restored {f}" for f in ready[:2])
+    with open(os.path.join(slot, ready[0]), "rb") as f:
+        assert f.read(44) == good and good[40:] != b"\0\0\0\0"
+    assert layers.verify(slot) == (True, []) and layers.current_slot() == "a"
+    # the program itself is damaged: it comes from the built-in desk, and its ready-made code still fits
+    with open(os.path.join(slot, "starx", "paths.py"), "a") as f:
+        f.write("damage")
+    assert repair.quick()["fixed"] == ["Restored starx/paths.py"] and layers.verify(slot) == (True, [])
+
+
+def test_the_built_in_desk_is_mended_where_it_is_a_plain_folder(sysroot, monkeypatch):
+    """On JetPack the installer puts it into /etc/jstarx. On the images it lies in the protected store: hands off."""
+    layers, repair = fresh("jstarx_core.layers"), importlib.import_module("jstarx_core.repair")
+    factory = os.environ["JSTARX_FACTORY_LAYER"]
+    layers.make_ready(factory)
+    ready = [f for f in json.load(open(os.path.join(factory, "MANIFEST.json")))["files"] if f.endswith(".pyc")]
+
+    def damage(name):
+        with open(os.path.join(factory, name), "ab") as f:
+            f.write(b"damage")
+    damage(ready[0])
+    real = os.access
+    monkeypatch.setattr(repair.os, "access", lambda path, mode: False if path == os.path.realpath(factory) else real(path, mode))
+    rep = repair.quick()
+    assert rep["problems"] == ["1 file of JStarx is damaged"] and not rep["fixed"]
+    monkeypatch.setattr(repair.os, "access", real)
+    rep = repair.quick()
+    assert rep["fixed"] == [f"Restored {ready[0]}"] and rep["state"] == "healthy" and layers.verify(factory) == (True, [])
+    damage("web/shell/rail.js")  # nobody else has this one
+    damage(ready[1])
+    rep = repair.quick()
+    assert rep["problems"] == ["1 file of JStarx is damaged"] and rep["fixed"] == [f"Restored {ready[1]}"]
+
+
+def test_a_newer_desk_in_the_system_wins_over_an_old_download(sysroot):
+    """After an update of the whole system the old downloaded desk would stay, next to newer services."""
+    layers, repair, updater = fresh("jstarx_core.layers"), importlib.import_module("jstarx_core.repair"), importlib.import_module("jstarx_core.updater")
+    factory = os.environ["JSTARX_FACTORY_LAYER"]
+    version = json.load(open(os.path.join(factory, "layer.json")))["version"]
+    layers.ensure_initialized()
+    for number, (download, stays) in enumerate((("99.0.0", True), (version, True), ("2.0.1", False))):
+        layers.set_current("factory")
+        updater.apply(source_dir=str(make_update(factory, sysroot / f"new{number}", download)))
+        slot = layers.current_slot()
+        assert slot in layers.SLOTS and layers.state()["pending"]
+        assert repair.quick()["state"] == "healthy"
+        assert layers.current_slot() == (slot if stays else "factory"), download
+        assert layers.state()["pending"] is stays and os.path.realpath(layers.CURRENT) == layers.slot_path(slot if stays else "factory")
+
+
+@pytest.mark.parametrize("tree", ["os", "os-22"])
+def test_damaged_ready_made_code_in_the_system_is_noticed(sysroot, tree):
+    layers, factory = fresh("jstarx_core.layers"), os.environ["JSTARX_FACTORY_LAYER"]
+    with open(os.path.join(ROOT, tree, "pkgs", "layer.nix")) as f:
+        steps = re.findall(r"^  (python3 .*)$", f.read(), re.M)  # what the build of the system does
+    for step in steps:
+        step = step.replace("python3", sys.executable, 1).replace("${../..", ROOT).replace("}", "").replace("$out", factory)
+        subprocess.run(step.split(), check=True, capture_output=True)
+    ready = [f for f in json.load(open(os.path.join(factory, "MANIFEST.json")))["files"] if f.endswith(".pyc")]
+    assert len(ready) == len([f for f in os.listdir(os.path.join(factory, "starx")) if f.endswith(".py")])
+    assert layers.verify(factory) == (True, [])
+    with open(os.path.join(factory, ready[0]), "r+b") as f:
+        f.seek(40)
+        f.write(b"\0\0\0\0")
+    assert layers.verify(factory) == (False, [(ready[0], "damaged")])
+
+
 def test_tarball_extract_only_takes_layer_and_blocks_escapes(tmp_path):
     updater = fresh("jstarx_core.updater")
     buf = io.BytesIO()
@@ -153,12 +287,12 @@ def test_repair_restores_damaged_and_missing_files(sysroot):
     same = make_update(os.environ["JSTARX_FACTORY_LAYER"], sysroot / "same", json.load(open(os.path.join(LAYER, "layer.json")))["version"])
     updater.apply(source_dir=str(same))
     slot = layers.slot_path("a")
-    os.remove(os.path.join(slot, "web", "shell", "dock.js"))                      # missing
+    os.remove(os.path.join(slot, "web", "shell", "rail.js"))                      # missing
     with open(os.path.join(slot, "web", "common", "theme.css"), "w") as f:        # damaged
         f.write("broken")
     rep = repair.quick()
     assert rep["state"] == "healthy"
-    assert any("dock.js" in x for x in rep["fixed"]) and any("theme.css" in x for x in rep["fixed"])
+    assert any("rail.js" in x for x in rep["fixed"]) and any("theme.css" in x for x in rep["fixed"])
     assert layers.verify(slot)[0]
     assert json.load(open(sysroot / "run" / "repair.json"))["fixed"]
 
@@ -205,7 +339,7 @@ def test_power_profiles_write_sysfs(tmp_path, monkeypatch, sysroot):
             (d / "online").write_text("1")
     pol = sysfs / "devices" / "system" / "cpu" / "cpufreq" / "policy0"
     pol.mkdir(parents=True)
-    (pol / "scaling_available_governors").write_text("powersave schedutil performance")
+    (pol / "scaling_available_governors").write_text("interactive conservative ondemand userspace powersave performance schedutil")
     (pol / "scaling_governor").write_text("schedutil")
     (pol / "cpuinfo_min_freq").write_text("100000")
     (pol / "cpuinfo_max_freq").write_text("1500000")
@@ -215,7 +349,7 @@ def test_power_profiles_write_sysfs(tmp_path, monkeypatch, sysroot):
     power.apply("saver")
     cpu = sysfs / "devices" / "system" / "cpu"
     assert [(cpu / f"cpu{n}" / "online").read_text() for n in (1, 2, 3)] == ["1", "0", "0"]
-    assert (pol / "scaling_governor").read_text() == "powersave"
+    assert (pol / "scaling_governor").read_text() == "schedutil"  # "powersave" would hold 102 MHz on a Nano, whatever there is to do
     assert int((pol / "scaling_max_freq").read_text()) == 940000
     power.apply("performance")
     assert (pol / "scaling_governor").read_text() == "performance"
@@ -332,9 +466,9 @@ def test_free_memory_moves_idle_apps_then_services_to_swap(sysroot, monkeypatch,
     assert asked(root, "user.slice") == int(4 * 0.6 * (1 << 30)) - (1 << 30)
     assert asked(root, "system.slice") == asked(root, "user.slice")  # the fake RAM did not get freer
     assert "freed" in res and res["total"] == 4 << 30
-    assert starxd.op_memory_saver(False) == {"on": False}
-    assert starxd.op_memory_saver() == {"on": False}
-    assert starxd.op_memory_saver(True) == {"on": True}
+    assert starxd.op_memory_saver(False) == {"on": False, "can": True}
+    assert starxd.op_memory_saver() == {"on": False, "can": True}
+    assert starxd.op_memory_saver(True) == {"on": True, "can": True}
 
 
 def test_free_memory_stops_once_enough_is_free(sysroot, monkeypatch, tmp_path):
@@ -439,20 +573,29 @@ def test_system_update_check_and_install(sysroot, monkeypatch, tmp_path):
         def __exit__(self, *a):
             return False
 
+        def getcode(self):
+            return 200
+
     monkeypatch.setattr(sysupdate.urllib.request, "urlopen", lambda req, timeout=60: FakeResponse(b"zstd"))
-    ran = []
+    ran, damaged = [], False
 
-    class Done:
-        returncode, stdout = 0, ""
-
-    monkeypatch.setattr(sysupdate.subprocess, "run", lambda cmd, **kw: (ran.append(cmd), Done())[1])
+    def run(cmd, **kw):
+        ran.append(cmd)
+        return subprocess.CompletedProcess(cmd, 1 if damaged and cmd[1] == "--verify-path" else 0, target if cmd[1] == "--query" and cmd[3] == target else "", "")
+    monkeypatch.setattr(sysupdate.subprocess, "run", run)
+    monkeypatch.setattr(importlib.import_module("jstarx_core.repair"), "MEMORY", str(tmp_path / "memory"))
     res = sysupdate.apply()
     assert res["state"] == "ready"
     assert ran[0][0] == "tar"
     realise = ran[1]
     assert realise[:3] == ["nix-store", "--realise", target] and "require-sigs" in realise and "builders" in realise
-    assert ran[2][:3] == ["nix-env", "-p", str(tmp_path / "profiles" / "system")] and ran[2][-1] == target
-    assert ran[3] == [os.path.join(target, "bin", "switch-to-configuration"), "boot"]
+    assert ran[4] == ["nix-store", "--verify-path", target]  # read back from the card before anything starts from it
+    assert ran[5][:3] == ["nix-env", "-p", str(tmp_path / "profiles" / "system")] and ran[5][-1] == target
+    assert ran[6] == [os.path.join(target, "bin", "switch-to-configuration"), "boot"] and len(ran) == 7
+    ran, damaged = [], True
+    with pytest.raises(RuntimeError, match="may be worn out"):
+        sysupdate.apply()
+    assert not [cmd for cmd in ran if cmd[0] == "nix-env" or "switch-to-configuration" in cmd[0]]
 
 
 def test_system_update_refuses_bad_description(sysroot, monkeypatch):
@@ -486,7 +629,7 @@ def test_low_and_extreme_power_and_fan(tmp_path, monkeypatch, sysroot):
     power = fresh("jstarx_core.power")
     power.apply("low")
     assert (sysfs / "devices/system/cpu/cpu1/online").read_text() == "0"
-    assert int((pol / "scaling_max_freq").read_text()) == 100000 + int(1400000 * 0.4)
+    assert int((pol / "scaling_max_freq").read_text()) == 100000 + int(1400000 * 0.4) and (pol / "scaling_governor").read_text() == "schedutil"
     power.set_profile("extreme")
     assert all((sysfs / f"devices/system/cpu/cpu{n}/online").read_text() == "1" for n in range(1, 4))
     assert (pol / "scaling_governor").read_text() == "performance"

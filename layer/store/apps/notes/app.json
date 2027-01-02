@@ -1,2 +1,16 @@
-{ "id": "notes", "name": "Star Notes", "version": "1.0.0", "entry": "index.html", "icon": "icon.svg", "category": "Productivity",
-  "description": "Quick notes that save by themselves." }
+{
+  "id": "notes",
+  "name": "Star Notes",
+  "version": "2.0.0",
+  "needs": "3.0.0",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "category": "Everyday",
+  "description": "Sheets of paper that save by themselves.",
+  "about": "Write down ideas, shopping lists for parts, and what you tried. There is no save button, because everything is kept right away.",
+  "points": [
+    "Lists with boxes to tick",
+    "Four colours of paper, and a pin for the important ones",
+    "Finds a word in all your notes"
+  ]
+}

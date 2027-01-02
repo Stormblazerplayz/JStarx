@@ -17,6 +17,7 @@ import os
 import shutil
 import signal
 import socket
+import socketserver
 import subprocess
 import tempfile
 import threading
@@ -97,7 +98,7 @@ class Streamer:
         r.stdout.close()
         self.procs = [r, f]
         handler = functools.partial(_QuietHandler, directory=self.dir)
-        self.httpd = http.server.ThreadingHTTPServer(("0.0.0.0", PORT), handler)
+        self.httpd = _ThreadingHTTPServer(("0.0.0.0", PORT), handler)
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         return f"http://{local_ip()}:{PORT}/stream.m3u8"
 
@@ -126,6 +127,11 @@ class Streamer:
         shutil.rmtree(self.dir, ignore_errors=True)
 
 
+class _ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    """http.server.ThreadingHTTPServer, which only exists from Python 3.7 (JetPack has 3.6)."""
+    daemon_threads = True
+
+
 class _QuietHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -151,7 +157,7 @@ def discover(timeout=8):
 def headless_output():
     """Name of the virtual output the session renders to (if any)."""
     try:
-        r = subprocess.run(["wlr-randr", "--json"], capture_output=True, text=True, timeout=5)
+        r = subprocess.run(["wlr-randr", "--json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=5)
         for o in json.loads(r.stdout or "[]"):
             if o.get("name", "").startswith("HEADLESS"):
                 return o["name"]
@@ -160,11 +166,22 @@ def headless_output():
     return None
 
 
+def desktop():
+    """The desktop this helper belongs to: the socket it was started with. A new desktop makes a new one, even with the
+    same name. After logging out nobody needs this helper any more, and the next desktop starts its own."""
+    try:
+        door = os.stat(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), os.environ["WAYLAND_DISPLAY"]))
+        return door.st_ino, door.st_mtime_ns
+    except (KeyError, OSError):
+        return None
+
+
 def run():
     settings = Settings()
     streamer, cast_dev, browser = None, None, None
     write_status(state="idle")
-    while True:
+    mine = desktop()
+    while desktop() == mine:
         cfg = settings.load().get("cast", {})
         if physical_display_connected() or not cfg.get("auto", True):
             if streamer:
@@ -212,6 +229,8 @@ def run():
             streamer.stop()
             streamer = None
             time.sleep(20)
+    if streamer:
+        streamer.stop()
 
 
 if __name__ == "__main__":

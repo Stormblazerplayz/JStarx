@@ -12,13 +12,14 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import threading
 import time
 import urllib.error
 import urllib.request
 
-from .common import log, merge_status, read_json, run, status, write_json
+from .common import fetch, log, merge_status, read_json, run, status, write_json
 
 ROOT = os.environ.get("SPARK_ROOT", "/var/lib/spark")
 MODELS = os.path.join(ROOT, "models")
@@ -113,6 +114,15 @@ class _Busy:
             self.fd = None
 
 
+def _at_work():
+    """Is somebody really downloading or converting? A program that was ended in the middle leaves its last words behind."""
+    lock = _Busy()
+    if not lock.acquire():
+        return True
+    lock.release()
+    return False
+
+
 # ---------------------------------------------------------------- download
 def _release_json(owner, repo, tag):
     api = f"https://api.github.com/repos/{owner}/{repo}/releases/tags/{tag}"
@@ -162,51 +172,57 @@ def _sha256(path):
     return h.hexdigest()
 
 
+def _missing(assets):
+    """The files of a release that are not here yet (by name and size, so it costs nothing to look)."""
+    def here(name, size):
+        path = os.path.join(MODELS, os.path.basename(name))
+        return os.path.isfile(path) and (not size or os.path.getsize(path) == size)
+    return [a for a in assets if not here(a[0], a[2])]
+
+
 def _download_all(assets):
     os.makedirs(MODELS, exist_ok=True)
-    need = sum(a[2] for a in assets)
+    # the files that are missing, plus room for making a checkpoint into a model
+    need = sum(a[2] for a in _missing(assets)) + 1.2 * max([a[2] for a in assets if a[0].lower().endswith(CHECKPOINT_EXT)], default=0)
     free = shutil.disk_usage(MODELS).free
-    if need and free < need * 2.2:  # the model, plus room for converting it
-        raise RuntimeError(f"Not enough free space: Spark 1 needs about {need * 2.2 / 1e9:.1f} GB, there is {free / 1e9:.1f} GB")
-    total = need or 0
+    if need and free < need:
+        raise RuntimeError(f"Not enough free space: Spark 1 needs about {need / 1e9:.1f} GB, there is {free / 1e9:.1f} GB")
+    total = sum(a[2] for a in assets)
     done = 0
     for name, url, size, sha in assets:
         safe = os.path.basename(name)
         dest = os.path.join(MODELS, safe)
-        if size and os.path.exists(dest) and os.path.getsize(dest) == size and (not sha or _sha256(dest) == sha):
-            done += size  # already here from an earlier download
-            continue
+        if size and os.path.exists(dest) and os.path.getsize(dest) == size:  # already here from an earlier download
+            if sha:
+                merge_status("spark", state="downloading", progress=round(100 * done / total), file=safe, message=f"Checking {safe}")
+            if not sha or _sha256(dest) == sha:
+                done += size
+                continue
         part = dest + ".part"
-        req = urllib.request.Request(url, headers={"User-Agent": UA["User-Agent"]})
-        with urllib.request.urlopen(req, timeout=60) as r, open(part, "wb") as out:
-            size = size or int(r.headers.get("Content-Length") or 0)
-            got, last = 0, 0
-            while True:
-                chunk = r.read(1 << 20)
-                if not chunk:
-                    break
-                out.write(chunk)
-                got += len(chunk)
-                if time.time() - last > 1:
-                    last = time.time()
-                    pct = round(100 * (done + got) / total) if total else None
-                    merge_status("spark", state="downloading", progress=pct, file=safe, message=f"Downloading {safe}")
-        if size and os.path.getsize(part) != size:
-            os.remove(part)
-            raise RuntimeError(f"{safe} did not download completely, try again")
+
+        def tell(got, waiting):
+            merge_status("spark", state="downloading", progress=round(100 * (done + got) / total) if total else None, file=safe,
+                         message="The internet is gone. It goes on when it is back" if waiting else f"Downloading {safe}")
+        fetch(url, part, size, tell, UA["User-Agent"])
         if sha and _sha256(part) != sha:
             os.remove(part)
             raise RuntimeError(f"{safe} was damaged while downloading (checksum), try again")
+        done += os.path.getsize(part)
         os.replace(part, dest)
-        done += size or got
 
 
-def download(url=None):
+def download(url=None, only_missing=None):
+    """only_missing: trust the files that are here (when Spark only waits for one more). Without it they are checked too,
+    which takes a card a minute."""
     busy = _Busy()
     if not busy.acquire():
         raise RuntimeError("Spark 1 is already downloading or converting")
     try:
         assets = resolve_assets(url)  # fail fast (inside the request) if the link is wrong
+        if only_missing or (only_missing is None and current_status().get("state") == "needs-tokenizer"):
+            assets = _missing(assets)
+            if not assets:
+                raise RuntimeError("There is no new file in the release yet")
     except Exception:
         busy.release()
         raise
@@ -231,11 +247,23 @@ def import_file(path):
         raise ValueError("That file does not exist")
     if not path.lower().endswith(MODEL_EXT + EXTRA_EXT):
         raise ValueError("Spark needs a model file (.gguf, .pt or .safetensors) or its tokenizer file")
-    os.makedirs(MODELS, exist_ok=True)
-    shutil.copy2(path, os.path.join(MODELS, os.path.basename(path)))
-    if not path.lower().endswith(MODEL_EXT) and not (find_model() or find_checkpoint()):
-        return status("spark", state="none", message="Tokenizer saved. Now add the Spark 1 model file.")
-    return after_install()
+    busy = _Busy()
+    if not busy.acquire():
+        raise RuntimeError("Spark 1 is already downloading or converting")
+    try:
+        target = os.path.join(MODELS, os.path.basename(path))
+        if os.path.realpath(path) != os.path.realpath(target):
+            try:
+                shutil.copyfile(path, target + ".part")  # a card that gets full, or a stick that is pulled out, leaves no half model
+                os.replace(target + ".part", target)
+            finally:
+                if os.path.exists(target + ".part"):
+                    os.remove(target + ".part")
+        if not path.lower().endswith(MODEL_EXT) and not (find_model() or find_checkpoint()):
+            return status("spark", state="none", message="Tokenizer saved. Now add the Spark 1 model file.")
+        return after_install()
+    finally:
+        busy.release()
 
 
 def after_install():
@@ -285,13 +313,13 @@ def convert_hf():
         return status("spark", state="needs-conversion", message="The model is in safetensors format. Install 'Python AI Kit' from Star Store to convert it.")
     status("spark", state="converting", message="Converting the model to GGUF (this takes a while)…")
     f16 = os.path.join(MODELS, "spark-1-f16.gguf")
-    r = subprocess.run(["python3", conv, MODELS, "--outfile", f16, "--outtype", "f16"], capture_output=True, text=True)
+    r = subprocess.run(["python3", conv, MODELS, "--outfile", f16, "--outtype", "f16"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
     if r.returncode != 0:
         return status("spark", state="needs-conversion", message="Conversion failed: " + (r.stderr or r.stdout).strip()[-250:])
     q = shutil.which("llama-quantize")
     if q:
         out = os.path.join(MODELS, "spark-1-q8_0.gguf")
-        if subprocess.run([q, f16, out, "Q8_0"], capture_output=True).returncode == 0:
+        if subprocess.run([q, f16, out, "Q8_0"], stdout=subprocess.PIPE, stderr=subprocess.PIPE).returncode == 0:
             os.remove(f16)
     return after_install()
 
@@ -308,12 +336,22 @@ def _online():
 
 
 def _auto_setup(last_try):
-    """No model yet: fetch Spark 1 from its GitHub release by itself (once an hour, when online)."""
+    """No model yet: fetch Spark 1 from its GitHub release by itself (once an hour, when online).
+    The release can also get a file later, like the tokenizer: then only that file is fetched."""
     c = cfg()
-    st = current_status()
-    if not c.get("auto_download") or st.get("state") in BUSY_STATES or time.time() - last_try < 3600:
+    if not c.get("auto_download") or time.time() - last_try < 3600:
         return last_try
-    if find_checkpoint():  # files are here (maybe the tokenizer arrived later): try converting again
+    online, here, waits = _online(), find_checkpoint(), current_status().get("state") == "needs-tokenizer"
+    if not online and (not here or waits):
+        return last_try
+    try:
+        if online and (not here or _missing(resolve_assets(c.get("release") or DEFAULT_RELEASE))):
+            download(c.get("release") or DEFAULT_RELEASE, only_missing=True)
+            return time.time()
+    except Exception as e:
+        if not here:
+            status("spark", state="none", message=f"Spark 1 is not downloaded yet ({str(e)[:160]})")
+    if here and not waits:  # everything is here: try (again) to make it into a model
         busy = _Busy()
         if busy.acquire():
             try:
@@ -322,13 +360,6 @@ def _auto_setup(last_try):
                 status("spark", state="error", message=str(e)[:300])
             finally:
                 busy.release()
-        return time.time()
-    if not _online():
-        return last_try
-    try:
-        download(c.get("release") or DEFAULT_RELEASE)
-    except Exception as e:
-        status("spark", state="none", message=f"Spark 1 is not downloaded yet ({str(e)[:160]})")
     return time.time()
 
 
@@ -337,19 +368,26 @@ def serve():
     last_try = 0.0
     while True:
         model = find_model()
-        if model and current_status().get("state") not in BUSY_STATES:
-            break
-        st = current_status().get("state")
-        if not model and st not in BUSY_STATES + ("needs-tokenizer", "error"):
-            status("spark", state="none", message="Waiting for the Spark 1 model")
-        last_try = _auto_setup(last_try)
-        time.sleep(30)
+        if not _at_work():
+            if model:
+                break
+            if current_status().get("state") not in ("none", "needs-tokenizer", "error"):
+                status("spark", state="none", message="Waiting for the Spark 1 model")
+            last_try = _auto_setup(last_try)
+        time.sleep(2 if model else 30)  # (a model that is there only waits for the program that put it there)
     c = cfg()
     status("spark", state="starting", model=os.path.basename(model), size=os.path.getsize(model), message="Loading the model…")
     server = shutil.which("llama-server") or "llama-server"
     args = [server, "--model", model, "--host", "127.0.0.1", "--port", str(c["port"]), "--ctx-size", str(c["ctx"]),
-            "--threads", str(c["threads"]), "--parallel", "1", "--alias", "spark-1", "--no-ui"]
+            "--threads", str(c["threads"]), "--parallel", "1", "--alias", "spark-1", "--no-ui",
+            "--cache-ram", "128"]  # MB for the talks before this one; without a limit it is 8 GB, more than a Nano has
     proc = subprocess.Popen(args)
+
+    def end(*_):  # "Stop", or the Jetson goes off
+        status("spark", state="stopped", model=os.path.basename(model), size=os.path.getsize(model), message="Spark is resting")
+        proc.terminate()
+        raise SystemExit(0)
+    signal.signal(signal.SIGTERM, end)
     # report "ready" once the health endpoint answers
     for _ in range(600):
         if proc.poll() is not None:
@@ -362,7 +400,8 @@ def serve():
         except Exception:
             time.sleep(2)
     code = proc.wait()
-    status("spark", state="error", message=f"The engine stopped (code {code})")
+    status("spark", state="error", model=os.path.basename(model), size=os.path.getsize(model),
+           message="Spark stopped by itself and is started again" + (". There was not enough memory for it" if code == -9 else f" (code {code})"))
     raise SystemExit(code or 1)
 
 

@@ -1,36 +1,41 @@
 #!/usr/bin/env python3
-"""Put the QEMU test screenshots on one labelled sheet: python3 tools/make_test_sheet.py test-out/run3"""
+"""Put the pictures of a test in the emulated Jetson on one sheet: python3 tools/make_test_sheet.py test-out/run3"""
 import os
 import sys
 
 from PIL import Image, ImageDraw, ImageFont
 
-SHOTS = [("boot-screen.png", "Boot screen"), ("welcome.png", "First start: Welcome"), ("desktop.png", "Desktop: island, folders, dock"),
-         ("launchpad.png", "Launchpad"), ("start-menu.png", "Start menu"), ("firefox.png", "Firefox"),
-         ("after-repair.png", "After auto-repair (desktop crashed 3x)"), ("after-fallback.png", "After auto-repair (broken build)")]
+FONTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "layer", "assets", "fonts")
+SHOTS = [("boot-screen.png", "Starting"), ("welcome.png", "The first start"), ("desktop.png", "The desk"),
+         ("every-tool.png", "Every tool"), ("start.png", "Start"), ("firefox.png", "Firefox"),
+         ("after-repair.png", "Repaired: the desk had stopped three times"), ("after-fallback.png", "Repaired: a new system did not start")]
+MAT, LINE, PAPER, INK = "#1d5850", "#2c6a61", "#fbfbf7", "#14181a"
 
 
 def main(folder):
     shots = [(os.path.join(folder, f), t) for f, t in SHOTS if os.path.exists(os.path.join(folder, f))]
     if not shots:
-        sys.exit("no screenshots found")
-    w, h, pad, label = 640, 360, 24, 34
+        sys.exit("no pictures found in " + folder)
+    w, h, pad, label, top = 640, 360, 36, 38, 92
     cols = 2
     rows = (len(shots) + cols - 1) // cols
-    sheet = Image.new("RGB", (cols * w + (cols + 1) * pad, rows * (h + label) + (rows + 1) * pad + 60), (16, 4, 38))
+    sheet = Image.new("RGB", (cols * w + (cols + 1) * pad, rows * (h + label + pad) + top), MAT)
     d = ImageDraw.Draw(sheet)
-    try:
-        font = ImageFont.truetype("DejaVuSans-Bold.ttf", 22)
-        big = ImageFont.truetype("DejaVuSans-Bold.ttf", 30)
-    except OSError:
-        font = big = ImageFont.load_default()
-    d.text((pad, 18), "JStarx OS running in QEMU (virtual Jetson, ARM64)", fill=(255, 209, 102), font=big)
-    for i, (path, title) in enumerate(shots):
+    for x in range(0, sheet.width, 24):
+        d.line((x, 0, x, sheet.height), fill=LINE)
+    for y in range(0, sheet.height, 24):
+        d.line((0, y, sheet.width, y), fill=LINE)
+    font = ImageFont.truetype(os.path.join(FONTS, "BarlowSemiCondensed-SemiBold.ttf"), 24)
+    big = ImageFont.truetype(os.path.join(FONTS, "BarlowSemiCondensed-Bold.ttf"), 34)
+    title = "JStarx in an emulated Jetson"
+    d.rectangle((pad, 22, pad + d.textlength(title, font=big) + 36, 22 + 50), fill=INK)
+    d.text((pad + 18, 25), title, fill=PAPER, font=big)
+    for i, (path, name) in enumerate(shots):
         x = pad + (i % cols) * (w + pad)
-        y = 60 + pad + (i // cols) * (h + label + pad)
-        im = Image.open(path).convert("RGB").resize((w, h), Image.LANCZOS)
-        sheet.paste(im, (x, y + label))
-        d.text((x, y + 4), title, fill=(246, 240, 255), font=font)
+        y = top + (i // cols) * (h + label + pad)
+        d.rectangle((x - 2, y, x + w + 1, y + label + h + 1), fill=PAPER, outline=INK, width=2)
+        d.text((x + 12, y + 4), name, fill=INK, font=font)
+        sheet.paste(Image.open(path).convert("RGB").resize((w, h), Image.LANCZOS), (x, y + label))
     out = os.path.join(folder, "jstarx-screens.png")
     sheet.save(out, optimize=True)
     print(out)

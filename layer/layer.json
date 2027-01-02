@@ -1,17 +1,16 @@
 {
   "name": "JStarx Layer",
-  "version": "2.0.1",
-  "codename": "Supernova",
-  "released": "2026-11-25",
+  "version": "3.0.0",
+  "codename": "Workbench",
+  "released": "2027-01-02",
   "notes": [
-    "JStarx v2: faster start, lighter on memory and kinder to the SD card",
-    "Full-screen apps whose title bars curve around the Dynamic Island (JStarx apps and Firefox)",
-    "Hover the island to open it: Today and Memory tabs",
-    "Memory page in Settings: up to 12 GB usable (4 GB RAM + up to 8 GB swap), Free up now, Memory saver",
-    "Memory saver keeps only what is in use in RAM: idle apps and background services move to swap, half of the RAM stays free",
-    "Power modes: Low power, Power saver, Balanced, Performance and Extreme, plus fan control",
-    "Spark 1 runs Storm's own model, with a Faster answers option",
-    "Whole-system updates from GitHub, auto-repair with a boot safety net, wireless display casting",
-    "Settings, Star Store, AI Center, Claude, Firefox and 3 games"
+    "A completely new look: a maker's desk with a cutting mat, trays for your apps and a rail for your tools",
+    "The Dynamic Island is a strip of label tape now. It rolls out for messages, volume, timers and AI jobs",
+    "Start typing anywhere on the desk to find an app or a setting",
+    "Five mats, white or night paper and four markers to choose from",
+    "All three games are new: Wire Snake, Bolt Dodge and Block Breaker",
+    "Star Notes, Star Paint, Star Calc and Star Clock are new too, in the Star Store",
+    "AI jobs really pause now when the Jetson gets too hot",
+    "If the desk of a new version does not work, the version before it comes back"
   ]
 }
